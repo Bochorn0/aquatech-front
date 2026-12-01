@@ -222,8 +222,6 @@ export default function ProductHistoricoReporte() {
       setPreview([]);
       setCountError(null);
       setExceedsDetailLimit(false);
-      setFirstRecord(null);
-      setLastRecord(null);
       return undefined;
     }
 
@@ -270,8 +268,6 @@ export default function ProductHistoricoReporte() {
         setRawTotal(null);
         setPreview([]);
         setExceedsDetailLimit(false);
-        setFirstRecord(null);
-        setLastRecord(null);
         setCountError(await readAxiosMessage(error));
       } finally {
         if (myId === requestId.current) setCountLoading(false);
@@ -467,7 +463,9 @@ export default function ProductHistoricoReporte() {
               <DateTimePicker
                 label="Fecha inicio"
                 value={startDate}
-                onChange={setStartDate}
+                onChange={(value) => {
+                  if (value) setStartDate(value);
+                }}
                 slotProps={{ textField: { fullWidth: true } }}
               />
             </Grid>
@@ -475,7 +473,9 @@ export default function ProductHistoricoReporte() {
               <DateTimePicker
                 label="Fecha fin"
                 value={endDate}
-                onChange={setEndDate}
+                onChange={(value) => {
+                  if (value) setEndDate(value);
+                }}
                 slotProps={{ textField: { fullWidth: true } }}
               />
             </Grid>

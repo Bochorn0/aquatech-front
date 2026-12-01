@@ -277,6 +277,7 @@ export interface Controller {
   kfactor_tds: number;
   kfactor_flujo: number;
   id: string;
+  device_id?: string;
   ip: string;
   cliente: string;
   product: string;
@@ -292,6 +293,7 @@ export interface Controller {
   owner_id?: string;
   product_id?: string;
   product_name?: string;
+  product_device_id?: string;
   sub?: boolean;
   time_zone?: string;
   restart?: boolean;               // reinicio remoto
@@ -304,6 +306,76 @@ export interface Controller {
   flush_time?: number;
   sensor_factor?: number;
   tipo_sensor?: string;
+  rules?: ControllerRules | null;
+}
+
+export type ControllerFlowRole = 'gate' | 'chlorine' | 'calc' | 'read';
+
+export interface ControllerFlowAlarm {
+  enabled: boolean;
+  min_lpm: number;
+  max_lpm: number;
+  margin_lpm: number;
+  channel: PressureAlarmChannel;
+  email?: string;
+}
+
+export interface ControllerFlowRule {
+  name: string;
+  origin: 'pin' | 'platform';
+  role?: ControllerFlowRole;
+  pin?: number;
+  liters_per_pulse?: number;
+  device_code?: string;
+  alarm?: ControllerFlowAlarm;
+}
+
+export interface ControllerRelayRule {
+  id: number;
+  enabled: boolean;
+  mode: 'manual' | 'and_inputs' | 'timer' | 'flow' | 'pressure' | 'diff' | 'off';
+  on?: boolean;
+  input_a?: number;
+  input_b?: number;
+  sensors?: number[];
+  sensor_a?: number;
+  sensor_b?: number;
+  min_psi?: number;
+  max_psi?: number;
+  diff_psi?: number;
+  hyst_psi?: number;
+  meter?: number;
+  min_lpm?: number;
+  hyst_lpm?: number;
+  interval_ms?: number;
+  duration_ms?: number;
+}
+
+export type PressureAlarmChannel = 'portal' | 'email' | 'both';
+
+export interface ControllerPressureSensorAlarm {
+  sensor: number;
+  enabled: boolean;
+  min_psi: number;
+  max_psi: number;
+  margin_psi: number;
+  channel: PressureAlarmChannel;
+  email?: string;
+}
+
+export interface ControllerPressureAlarms {
+  color_ok: string;
+  color_warn: string;
+  color_alarm: string;
+  sensors: ControllerPressureSensorAlarm[];
+}
+
+export interface ControllerRules {
+  input_active_low: boolean;
+  description?: string;
+  flows: ControllerFlowRule[];
+  relays: ControllerRelayRule[];
+  pressure_alarms: ControllerPressureAlarms;
 }
 
 export type PuntoVentaSourceType = 'mqtt' | 'tuya' | 'hybrid' | 'external';
@@ -336,6 +408,8 @@ export interface PuntosVenta {
     metric_status?: 'critico' | 'preventivo' | 'normal';
     /** Data origin: mqtt (default), tuya (Tuya products), hybrid */
     source_type?: PuntoVentaSourceType;
+    /** Store layout. todo_en_uno shows five pressures, five flows and three relays. */
+    product_type?: string | null;
     /** From API: count of linked Tuya products (via V1 shadow) */
     products_count?: number;
     /** From API: when metric_status is critico/preventivo, brief detail for tooltip (from punto or region metrics) */

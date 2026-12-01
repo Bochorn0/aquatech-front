@@ -449,9 +449,8 @@ export default function MeterPlatformDetailPage() {
 
         {latest?.volumeScale === 'integer-unverified' && (
           <Alert severity="info" sx={{ mb: 1.5 }}>
-            El acumulado llegó como entero ({String(latest.rawForwardM3)}) y este medidor no tiene lecturas
-            fraccionarias para comparar. Se muestra tal cual: {latest.forwardM3.toFixed(3)} m³ (
-            {Math.round(latest.forwardM3 * 1000)} L).
+            El acumulado llegó como {String(latest.rawForwardM3)}. Son{" "}
+            {fNumber(Math.round(Number(latest.rawForwardM3)))} litros ({latest.forwardM3.toFixed(3)} m³).
           </Alert>
         )}
 

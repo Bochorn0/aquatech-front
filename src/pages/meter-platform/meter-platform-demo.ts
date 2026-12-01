@@ -316,7 +316,7 @@ export function historyForDevice(
   if (fromUsage.length) return fromUsage;
 
   const snap = snapshotFromDevice(data);
-  if (snap) return [snap];
+  if (snap) return applyVolumeScale([snap]);
 
   if (deviceCode === DEMO_SITE.deviceCode) return DEMO_HISTORY;
   return [];
@@ -388,15 +388,29 @@ export function reconcileCubicMeters(values: Array<number | null | undefined>): 
   });
 }
 
+function reportedCubicMeters(raw: number) {
+  const nearInteger = Math.abs(raw - Math.round(raw)) < 1e-6;
+  if (raw >= 50 && nearInteger) return raw / 1000;
+  return raw;
+}
+
 export function applyVolumeScale(points: MeterReportPoint[]): MeterReportPoint[] {
   if (!points.length) return points;
   const reconciled = reconcileCubicMeters(points.map((p) => p.forwardM3));
-  return points.map((point, index) => ({
-    ...point,
-    rawForwardM3: reconciled[index].raw ?? point.forwardM3,
-    forwardM3: reconciled[index].m3 ?? point.forwardM3,
-    volumeScale: reconciled[index].scale,
-  }));
+  return points.map((point, index) => {
+    const scale = reconciled[index].scale;
+    const raw = reconciled[index].raw ?? point.forwardM3;
+    const forwardM3 = scale === "integer-unverified" && reconciled[index].m3 != null
+      ? reconciled[index].m3 / 1000
+      : (reconciled[index].m3 ?? point.forwardM3);
+    return {
+      ...point,
+      rawForwardM3: raw,
+      forwardM3,
+      reverseM3: reportedCubicMeters(point.reverseM3),
+      volumeScale: scale,
+    };
+  });
 }
 
 export function displayVolume(rawM3: number | null, peerRawM3: number[]): {
@@ -407,10 +421,11 @@ export function displayVolume(rawM3: number | null, peerRawM3: number[]): {
 } {
   const peers = peerRawM3.filter((n) => Number.isFinite(n) && n !== rawM3);
   const self = reconcileCubicMeters([rawM3, ...peers])[0];
+  const reportedLiters = self.scale === "integer-unverified";
   return {
     raw: self.raw,
-    m3: self.m3,
-    liters: self.m3 == null ? null : self.m3 * 1000,
+    m3: self.m3 == null ? null : reportedLiters ? self.m3 / 1000 : self.m3,
+    liters: self.m3 == null ? null : reportedLiters ? self.m3 : self.m3 * 1000,
     scale: self.scale,
   };
 }
@@ -430,7 +445,7 @@ export function scaledTemperature(raw: number | null | undefined): {
 
 export function volumeScaleLabel(scale: VolumeScale | undefined): string {
   if (scale === 'divided-1000') return 'Corregido ÷1000';
-  if (scale === 'integer-unverified') return 'Entero sin referencia';
+  if (scale === 'integer-unverified') return 'Entero en litros';
   return 'Como llegó';
 }
 
@@ -444,7 +459,7 @@ export function buildReadingTrace(latest: MeterReportPoint | undefined): Reading
     scale === 'divided-1000'
       ? '÷1000: el crudo es ~×1000 el acumulado anterior del mismo medidor. Se muestra en m³ y L = m³ × 1000.'
       : scale === 'integer-unverified'
-        ? 'Se deja el entero. No hay lectura fraccionaria hermana para confirmar si ya viene en m³.'
+        ? 'El entero es el acumulado en litros. m³ = litros / 1000.'
         : 'Sin cambio. L = m³ × 1000.';
 
   const rows: ReadingTraceRow[] = [
