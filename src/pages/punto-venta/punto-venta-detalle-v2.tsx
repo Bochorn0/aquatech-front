@@ -2667,6 +2667,15 @@ function TodoEnUnoReadingsCard({ product, puntoId }: { product: any; puntoId?: s
           </Grid>
         ))}
       </Grid>
+      {(() => {
+        const acumulado = hydraulicNumber(todoEnUnoReading(product, ['acumulado_cruda']));
+        if (acumulado == null) return null;
+        return (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+            Acumulado cruda: {fNumber(acumulado)} L
+          </Typography>
+        );
+      })()}
     </Card>
   );
 }
