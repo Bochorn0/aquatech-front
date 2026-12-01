@@ -324,7 +324,33 @@ export function rulesFromController(rules?: ControllerRules | null): ControllerR
   return base;
 }
 
+export function stampFixedRules(rules: ControllerRules): ControllerRules {
+  return {
+    ...rules,
+    flows: (rules.flows || []).map((flow, index) => {
+      const meta = FLOWS[index];
+      if (!meta || meta.origin !== "pin" || meta.pin == null) return flow;
+      return {
+        ...flow,
+        name: flow.name || meta.name,
+        origin: "pin",
+        role: meta.role,
+        pin: meta.pin,
+        liters_per_pulse: pulseFactor(flow.liters_per_pulse),
+      };
+    }),
+    relays: (rules.relays || []).map((relay) => {
+      const meta = RELAYS.find((item) => item.id === relay.id);
+      if (!meta?.defaultPin) return relay;
+      const pin = Number(relay.input_a);
+      if (INPUT_PINS.includes(pin)) return relay;
+      return { ...relay, input_a: meta.defaultPin };
+    }),
+  };
+}
+
 export function validateControllerRules(rules: ControllerRules): string | null {
+  rules = stampFixedRules(rules);
   const flowError = rules.flows.reduce<string | null>((found, flow, index) => {
     if (found) return found;
     const label = FLOWS[index]?.title || `Flujo ${index + 1}`;
@@ -544,9 +570,13 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
   };
 
   const updateFlow = (index: number, patchFlow: Partial<ControllerFlowRule>) => {
+    const meta = FLOWS[index];
+    const nextFlow = meta?.origin === "pin"
+      ? { ...patchFlow, origin: "pin" as const, role: meta.role, pin: meta.pin }
+      : patchFlow;
     onChange({
       ...rules,
-      flows: rules.flows.map((item, itemIndex) => (itemIndex === index ? { ...item, ...patchFlow } : item)),
+      flows: rules.flows.map((item, itemIndex) => (itemIndex === index ? { ...item, ...nextFlow } : item)),
     });
   };
 
@@ -563,11 +593,7 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
           {metersLoading ? "Cargando medidores guardados…" : metersNote}
         </Typography>
         <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: "1fr", "@container (min-width: 720px)": { gridTemplateColumns: "1fr 1fr" }, "@container (min-width: 1100px)": { gridTemplateColumns: "1fr 1fr 1fr" } }}>
-          {rules.flows.map((flow, index) => {
-            const takenPins = rules.flows
-              .filter((other, otherIndex) => otherIndex !== index && other.origin === "pin")
-              .map((other) => Number(other.pin));
-            return (
+          {rules.flows.map((flow, index) => (
               <Box key={index} sx={{ containerType: "inline-size", minWidth: 0, p: 1.5, borderRadius: 1.5, bgcolor: "#F0FDFA", border: "1px solid #99F6E4" }}>
                 <Box display="flex" flexWrap="wrap" alignItems="center" gap={1} mb={1}>
                   <Typography variant="subtitle2" sx={{ flex: "1 1 140px", minWidth: 0 }}>{FLOWS[index]?.title || `Flujo ${index + 1}`}</Typography>
@@ -584,60 +610,17 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
                     fullWidth
                     helperText="Máximo 15 caracteres."
                   />
-                  <TextField
-                    select
-                    label="Origen"
-                    value={flow.origin}
-                    onChange={(event) => {
-                      const origin = event.target.value === "platform" ? "platform" : "pin";
-                      if (origin === "platform") {
-                        updateFlow(index, { origin, pin: undefined });
-                        return;
-                      }
-                      const current = Number(flow.pin);
-                      const pin = FLOW_PINS.includes(current) && !takenPins.includes(current)
-                        ? current
-                        : FLOW_PINS.find((item) => !takenPins.includes(item));
-                      updateFlow(index, {
-                        origin: "pin",
-                        device_code: undefined,
-                        pin,
-                        liters_per_pulse: pulseFactor(flow.liters_per_pulse),
-                      });
-                    }}
-                    fullWidth
-                    SelectProps={{ native: true }}
-                    InputLabelProps={{ shrink: true }}
-                    sx={{ "& .MuiNativeSelect-select": { paddingTop: "16px", paddingBottom: "8px" } }}
-                  >
-                    <option value="pin">Pin físico</option>
-                    <option value="platform">Medidor digital</option>
-                  </TextField>
-                  {flow.origin === "pin" ? (
+                  {FLOWS[index]?.origin === "pin" ? (
                     <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: "1fr", "@container (min-width: 480px)": { gridTemplateColumns: "1fr 1fr" } }}>
-                      <TextField
-                        select
-                        label="Pin"
-                        value={flow.pin ?? ""}
-                        onChange={(event) => updateFlow(index, { pin: Number(event.target.value) })}
-                        fullWidth
-                        SelectProps={{ native: true }}
-                        InputLabelProps={{ shrink: true }}
-                    sx={{ "& .MuiNativeSelect-select": { paddingTop: "16px", paddingBottom: "8px" } }}
-                        helperText="Por omisión, agua cruda en GPIO 4 y cruda a tienda en GPIO 19."
-                      >
-                        <option value="">Elige un pin</option>
-                        {FLOW_PINS.map((pin) => (
-                          <option key={pin} value={pin} disabled={takenPins.includes(pin)}>
-                            GPIO {pin}{takenPins.includes(pin) ? " · ocupado" : ""}
-                          </option>
-                        ))}
-                      </TextField>
+                      <Box sx={{ px: 1.5, py: 1.25, borderRadius: 1, bgcolor: "#CCFBF1", border: "1px solid #5EEAD4" }}>
+                        <Typography variant="body2" sx={{ fontWeight: 700 }}>GPIO {FLOWS[index]?.pin}</Typography>
+                        <Typography variant="caption" color="text.secondary">Pin fijo. No se elige.</Typography>
+                      </Box>
                       <TextField
                         type="number"
                         label="Factor de conversión"
                         value={pulseFactor(flow.liters_per_pulse)}
-                        onChange={(event) => updateFlow(index, { liters_per_pulse: Number(event.target.value) })}
+                        onChange={(event) => updateFlow(index, { origin: "pin", pin: FLOWS[index]?.pin, liters_per_pulse: Number(event.target.value) })}
                         inputProps={{ min: 0.0001, max: 100, step: 0.0001 }}
                         fullWidth
                         helperText="Sugerido Dragino DW-005: 0.00303 L por pulso. F = 5.5 × L/min."
@@ -722,8 +705,7 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
                   ) : null}
                 </Stack>
               </Box>
-            );
-          })}
+          ))}
         </Box>
       </MarkedSection>
 
@@ -921,14 +903,15 @@ export function ControllerRulesDialog({ controller, onClose, onSaved }: Props) {
 
   const save = async () => {
     if (!controller?._id) return;
-    const message = validateControllerRules(rules);
+    const ready = stampFixedRules(rules);
+    const message = validateControllerRules(ready);
     if (message) {
       Swal.fire({ icon: "warning", title: "Revisa la regla", text: message });
       return;
     }
     setSaving(true);
     try {
-      const updated = await patch<Controller>(`/controllers/${controller._id}`, { rules });
+      const updated = await patch<Controller>(`/controllers/${controller._id}`, { rules: ready });
       onSaved(updated);
       Swal.fire({
         icon: "success",

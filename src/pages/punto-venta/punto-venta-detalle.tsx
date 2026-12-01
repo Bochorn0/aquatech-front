@@ -11,6 +11,7 @@ import { Box, Card, Chip, Grid, Paper, Button, Divider, Typography, CircularProg
 import geoData from 'src/utils/states.json';
 import { fNumber } from 'src/utils/format-number';
 import { getDashboardVersion } from 'src/utils/permissions';
+import { isPressureProductType } from 'src/utils/product-types';
 import {
   pvDetalleLog,
   logV1MetricsRow,
@@ -46,6 +47,89 @@ export { toMetricRange, toDisplayScalar, safeDisplayText };
 function getStatusValue(status: unknown, code: string): unknown {
   if (!Array.isArray(status)) return null;
   return status.find((s: any) => s.code === code)?.value ?? null;
+}
+
+function statusNumber(status: unknown, code: string): number | null {
+  const raw = getStatusValue(status, code);
+  if (raw === null || raw === undefined || raw === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
+function statusFlag(status: unknown, code: string): boolean {
+  const raw = getStatusValue(status, code);
+  return raw === true || raw === 1 || raw === '1' || raw === 'true';
+}
+
+function isPressureChainProduct(product: any): boolean {
+  return product?.product_type === 'PressureChain' || getStatusValue(product?.status, 'presion_1') != null;
+}
+
+function PressureChainCard({ product }: { product: any }) {
+  const status = product?.status;
+  const chainOk = statusFlag(status, 'cadena_ok') || statusFlag(status, 'relay_state');
+  const lastStage = statusNumber(status, 'cadena_etapa');
+  const stages = [1, 2, 3, 4].map((n) => ({
+    n,
+    psi: statusNumber(status, `presion_${n}`),
+    threshold: statusNumber(status, `umbral_${n}`),
+    connected: getStatusValue(status, `conectado_${n}`) == null ? true : statusFlag(status, `conectado_${n}`),
+    passed: statusFlag(status, `etapa_${n}`),
+  }));
+
+  let summary = 'La señal no sale del sensor 1';
+  if (chainOk) summary = 'La señal recorrió las 4 etapas';
+  else if (lastStage && lastStage > 0) summary = `La señal llega hasta el sensor ${lastStage}`;
+
+  return (
+    <Box sx={{ mb: 2 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 1 }}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 'medium' }}>
+          {safeDisplayText(product?.name, 'Validador en serie')}
+        </Typography>
+        <Box sx={{ display: 'flex', gap: 1 }}>
+          <Chip size="small" label={chainOk ? 'Cadena completa' : 'Cadena cortada'} color={chainOk ? 'success' : 'warning'} />
+          <Chip size="small" label={product?.online ? 'Online' : 'Offline'} color={product?.online ? 'success' : 'error'} />
+        </Box>
+      </Box>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+        {summary}
+      </Typography>
+      {stages.map((stage, index) => {
+        const armed = stage.n === 1 || stages[index - 1].passed;
+        let label = 'En espera';
+        let color: 'success' | 'error' | 'warning' | 'default' = 'default';
+        if (!armed) {
+          label = 'En espera';
+        } else if (!stage.connected) {
+          label = 'Sin sensor';
+          color = 'warning';
+        } else if (stage.passed) {
+          label = 'Pasa';
+          color = 'success';
+        } else {
+          label = 'Corta';
+          color = 'error';
+        }
+
+        return (
+          <Box key={stage.n} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 0.75 }}>
+            <Typography sx={{ width: 76 }}>Sensor {stage.n}</Typography>
+            <Typography sx={{ width: 88, fontVariantNumeric: 'tabular-nums' }}>
+              {stage.psi == null ? 'N/A' : `${Math.round(stage.psi)} PSI`}
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ width: 96 }}>
+              {stage.threshold == null ? '' : `mín ${Math.round(stage.threshold)}`}
+            </Typography>
+            <Chip size="small" label={label} color={color} variant={stage.passed ? 'filled' : 'outlined'} />
+            {index < stages.length - 1 && (
+              <Typography color={stage.passed ? 'success.main' : 'text.disabled'}>→</Typography>
+            )}
+          </Box>
+        );
+      })}
+    </Box>
+  );
 }
 
 export function prepareChartDataTuya(puntoData: any, setChartDataNiveles: any) {
@@ -194,7 +278,7 @@ export default function PuntoVentaDetalle() {
 
   const niveles = productos.filter((p: any) => p.product_type === 'Nivel');
   const osmosis = productos.filter((p: any) => p.product_type === 'Osmosis');
-  const presion = productos.filter((p: any) => p.product_type === 'Pressure');
+  const presion = productos.filter((p: any) => isPressureProductType(p.product_type));
 
   return (
     <>
@@ -511,6 +595,9 @@ export function PresionOsmosisSection({ presion, osmosis }: any) {
             Sensores de Presión
           </Typography>
           {presion.map((p: any) => {
+            if (isPressureChainProduct(p)) {
+              return <PressureChainCard key={p._id || p.id} product={p} />;
+            }
             const presInValue = p.status.find((s: any) => s.code === 'presion_in')?.value;
             const presOutValue = p.status.find((s: any) => s.code === 'presion_out')?.value;
             

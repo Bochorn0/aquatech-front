@@ -23,11 +23,13 @@ import {
   MarkedSection,
   defaultRules as generalDefaultRules,
   rulesFromController as generalRulesFromController,
+  stampFixedRules as generalStamp,
   ControllerRulesFields as GeneralRulesFields,
   validateControllerRules as generalValidate,
 } from "./controller-rules-general";
 import {
   rulesFromController as todoRulesFromController,
+  stampFixedRules as todoStamp,
   ControllerRulesFields as TodoRulesFields,
   validateControllerRules as todoValidate,
 } from "./controller-rules-dialog";
@@ -143,7 +145,7 @@ export default function ControllerDetailPage() {
       Swal.fire({ icon: "warning", title: "Falta el nombre", text: "El controlador necesita un nombre." });
       return;
     }
-    const rules = rulesFromController(form.rules);
+    const rules = (todo ? todoStamp : generalStamp)(rulesFromController(form.rules));
     const message = validateControllerRules(rules);
     if (message) {
       Swal.fire({ icon: "warning", title: "Revisa la regla", text: message });
@@ -273,12 +275,18 @@ export default function ControllerDetailPage() {
                       onChange={(event) => {
                         const nextId = String(event.target.value);
                         const linked = products.find((product) => productKey(product) === nextId);
-                        setForm((prev) => ({
-                          ...prev,
-                          product: nextId,
-                          product_name: linked?.name || "",
-                          product_device_id: linked ? String(linked.device_id || linked.id || "") : "",
-                        }));
+                        setForm((prev) => {
+                          const next = {
+                            ...prev,
+                            product: nextId,
+                            product_name: linked?.name || "",
+                            product_device_id: linked ? String(linked.device_id || linked.id || "") : "",
+                          };
+                          if (isTodoEnUnoType(linked?.product_type)) {
+                            next.rules = todoStamp(todoRulesFromController(prev.rules));
+                          }
+                          return next;
+                        });
                       }}
                     >
                       <MenuItem value="">Sin producto</MenuItem>

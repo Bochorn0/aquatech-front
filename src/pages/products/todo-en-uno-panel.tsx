@@ -91,8 +91,10 @@ export function TodoEnUnoPanel({ product }: { product: Product }) {
         const detail = await getV2<{ data?: { productos?: { status?: Reading[]; product_type?: string }[] } }>(`/puntoVentas/${encodeURIComponent(puntoId)}?light=1`);
         const productos = detail?.data?.productos || [];
         const reported = productos.find((item) => isTodoEnUnoType(item.product_type)) || productos[0];
+        const own = Array.isArray(product.status) ? product.status : [];
+        const fromPunto = Array.isArray(reported?.status) ? reported.status : [];
         if (!cancelled) {
-          setStatus(Array.isArray(reported?.status) ? reported.status : []);
+          setStatus(own.length ? own : fromPunto);
           setNote('');
         }
       })
@@ -105,7 +107,7 @@ export function TodoEnUnoPanel({ product }: { product: Product }) {
     return () => {
       cancelled = true;
     };
-  }, [product._id, product.id, product.device_id]);
+  }, [product._id, product.id, product.device_id, product.status]);
 
   useEffect(() => {
     const codigo = String(punto?.codigo_tienda || punto?.code || '').trim();

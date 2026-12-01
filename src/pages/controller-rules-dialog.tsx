@@ -372,7 +372,33 @@ export function rulesFromController(rules?: ControllerRules | null): ControllerR
   return base;
 }
 
+export function stampFixedRules(rules: ControllerRules): ControllerRules {
+  return {
+    ...rules,
+    flows: (rules.flows || []).map((flow, index) => {
+      const meta = FLOWS[index];
+      if (!meta || meta.origin !== "pin") return flow;
+      return {
+        ...flow,
+        name: flow.name || meta.name,
+        origin: "pin",
+        role: meta.role,
+        pin: meta.pin,
+        liters_per_pulse: pulseFactor(flow.liters_per_pulse),
+      };
+    }),
+    relays: (rules.relays || []).map((relay) => {
+      const meta = RELAYS.find((item) => item.id === relay.id);
+      if (!meta?.defaultPin) return relay;
+      const pin = Number(relay.input_a);
+      if (INPUT_PINS.includes(pin)) return relay;
+      return { ...relay, input_a: meta.defaultPin };
+    }),
+  };
+}
+
 export function validateControllerRules(rules: ControllerRules): string | null {
+  rules = stampFixedRules(rules);
   const flowError = rules.flows.reduce<string | null>((found, flow, index) => {
     if (found) return found;
     const label = FLOWS[index]?.title || `Flujo ${index + 1}`;
@@ -960,14 +986,15 @@ export function ControllerRulesDialog({ controller, onClose, onSaved }: Props) {
 
   const save = async () => {
     if (!controller?._id) return;
-    const message = validateControllerRules(rules);
+    const ready = stampFixedRules(rules);
+    const message = validateControllerRules(ready);
     if (message) {
       Swal.fire({ icon: "warning", title: "Revisa la regla", text: message });
       return;
     }
     setSaving(true);
     try {
-      const updated = await patch<Controller>(`/controllers/${controller._id}`, { rules });
+      const updated = await patch<Controller>(`/controllers/${controller._id}`, { rules: ready });
       onSaved(updated);
       Swal.fire({
         icon: "success",
