@@ -2636,6 +2636,20 @@ function HydraulicHistoryChart({ title, unit, categories, series }: { title: str
   );
 }
 
+function historyStoreCodes(codigoTienda?: string, product?: any) {
+  const seen = new Set<string>();
+  const codes: string[] = [];
+  [codigoTienda, product?.device_id, product?.codigo_tienda].forEach((value) => {
+    const code = String(value || '').trim();
+    const key = code.toUpperCase();
+    if (!code || key === 'TIWATER-SYSTEM' || key.startsWith('TODO_EN_UNO-') || key.startsWith('TIWATER-')) return;
+    if (seen.has(key)) return;
+    seen.add(key);
+    codes.push(code);
+  });
+  return codes;
+}
+
 function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigoTienda?: string }) {
   const [range, setRange] = useState<'today' | 'week'>('today');
   const [loading, setLoading] = useState(false);
@@ -2643,8 +2657,8 @@ function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigo
   const [flowChart, setFlowChart] = useState<{ categories: string[]; series: { name: string; data: (number | null)[] }[] }>({ categories: [], series: [] });
 
   useEffect(() => {
-    const codigo = String(codigoTienda || '').trim();
-    if (!codigo) {
+    const codes = historyStoreCodes(codigoTienda, product);
+    if (codes.length === 0) {
       setPressureChart({ categories: [], series: [] });
       setFlowChart({ categories: [], series: [] });
       return undefined;
@@ -2655,16 +2669,20 @@ function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigo
     if (range === 'week') start.setDate(start.getDate() - 7);
     else start.setHours(0, 0, 0, 0);
     const interval = range === 'week' ? '1 hour' : '5 minutes';
-    const load = (items: { type: string; name: string }[]) => Promise.all(items.map((item) => fetch(
-      `${CONFIG.API_BASE_URL_V2}/timeseries?${new URLSearchParams({
-        codigoTienda: codigo,
-        sensorName: item.type,
-        resourceType: 'any',
-        interval,
-        startDate: start.toISOString(),
-      })}`,
-      { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
-    ).then((response) => (response.ok ? response.json() : { data: [] })).catch(() => ({ data: [] })).then((payload) => ({ item, rows: Array.isArray(payload?.data) ? payload.data : [] }))));
+    const load = (items: { type: string; name: string }[]) => Promise.all(items.map(async (item) => {
+      const groups = await Promise.all(codes.map((codigo) => fetch(
+        `${CONFIG.API_BASE_URL_V2}/timeseries?${new URLSearchParams({
+          codigoTienda: codigo,
+          sensorName: item.type,
+          resourceType: 'any',
+          interval,
+          startDate: start.toISOString(),
+        })}`,
+        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+      ).then((response) => (response.ok ? response.json() : { data: [] })).catch(() => ({ data: [] }))));
+      const rows = groups.flatMap((payload) => (Array.isArray(payload?.data) ? payload.data : []));
+      return { item, rows };
+    }));
 
     Promise.all([load(PRESSURE_HISTORY), load(FLOW_HISTORY)])
       .then(([pressures, flows]) => {
@@ -2705,7 +2723,7 @@ function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigo
     return () => {
       cancelled = true;
     };
-  }, [codigoTienda, range]);
+  }, [codigoTienda, product?.device_id, range]);
 
   const latest = (Array.isArray(product?.status) ? product.status : [])
     .map((sensor: any) => new Date(sensor?.timestamp).getTime())
