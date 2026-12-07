@@ -648,11 +648,14 @@ export default function PuntoVentaDetalleV2() {
   const tiwaterProduct = osmosisSystems.find((s: any) => (s.resourceType || '').toString().toLowerCase() === 'tiwater') || null;
   const productos = punto?.productos || [];
   const puntoEsTodoEnUno = isTodoEnUnoType(punto?.product_type);
+  const equipoHidraulico = [tiwaterProduct, ...productos].find((product: any) => statusLooksHydraulic(product));
   const todoDesdeProducto = productos.find((p: any) => isTodoEnUnoType(p.product_type))
-    || (isTodoEnUnoType(tiwaterProduct?.product_type) ? tiwaterProduct : null);
-  const todoEnUnoProduct = puntoEsTodoEnUno
+    || (isTodoEnUnoType(tiwaterProduct?.product_type) ? tiwaterProduct : null)
+    || equipoHidraulico
+    || null;
+  const todoEnUnoProduct = (puntoEsTodoEnUno || todoDesdeProducto)
     ? { ...(todoDesdeProducto || tiwaterProduct || {}), product_type: 'todo_en_uno', name: (todoDesdeProducto || tiwaterProduct)?.name || punto?.name }
-    : todoDesdeProducto;
+    : null;
   const niveles = productos.filter((p: any) => p.product_type === 'Nivel');
   const metricas = productos.filter((p: any) => p.product_type === 'Metrica');
   const isTuyaOrigin = usesTuyaSource(punto?.source_type);
@@ -1026,7 +1029,7 @@ export default function PuntoVentaDetalleV2() {
           {/* Middle: equipo hidráulico, o máquinas y almacenamiento del TIWater clásico */}
           {isMqttOrigin && todoEnUnoProduct && (
             <Grid item xs={12}>
-              <TodoEnUnoReadingsCard product={todoEnUnoProduct} puntoId={id} />
+              <TodoEnUnoReadingsCard product={todoEnUnoProduct} codigoTienda={punto?.codigo_tienda} />
             </Grid>
           )}
           {isMqttOrigin && !todoEnUnoProduct && (
@@ -2518,9 +2521,21 @@ function UnifiedOverviewCard({ punto, puntoId, latestSensorTimestamp, osmosis, m
   );
 }
 
+const HYDRAULIC_MARKERS = ['presion_2', 'presion_3', 'presion_4', 'presion_5', 'relay_1', 'relay_2', 'relay_3', 'flujo_entrada', 'flujo_purificada', 'relevador_1', 'relevador_2', 'relevador_3'];
+
+function foldSensorKey(value: unknown) {
+  return safeLower(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '_');
+}
+
+function statusLooksHydraulic(product: any) {
+  const status = Array.isArray(product?.status) ? product.status : [];
+  return status.some((sensor: any) => HYDRAULIC_MARKERS.includes(foldSensorKey(sensor?.code)) || HYDRAULIC_MARKERS.includes(foldSensorKey(sensor?.label)));
+}
+
 const TODO_EN_UNO_GROUPS = [
   {
     title: 'Presiones',
+    unit: 'PSI',
     rows: [
       { label: 'Presión 1 entrada', codes: ['pressure_in', 'presion_in'] },
       { label: 'Presión 2', codes: ['pressure_2', 'presion_2'] },
@@ -2531,6 +2546,7 @@ const TODO_EN_UNO_GROUPS = [
   },
   {
     title: 'Flujos',
+    unit: 'L/min',
     rows: [
       { label: 'Flujo 1 entrada cruda', codes: ['flujo_entrada', 'caudal_entrada'] },
       { label: 'Flujo 2 tienda cruda', codes: ['caudal_cruda', 'caudal_cruda_lmin'] },
@@ -2541,6 +2557,7 @@ const TODO_EN_UNO_GROUPS = [
   },
   {
     title: 'Relevadores',
+    unit: '',
     rows: [
       { label: 'Relevador 1 bomba', codes: ['relay_1', 'bomba'] },
       { label: 'Relevador 2 cloro', codes: ['relay_2', 'cloro'] },
@@ -2549,9 +2566,29 @@ const TODO_EN_UNO_GROUPS = [
   },
 ];
 
-function todoEnUnoReading(product: any, codes: string[]) {
+const PRESSURE_HISTORY = [
+  { type: 'presion_in', name: 'Entrada' },
+  { type: 'presion_2', name: 'Presión 2' },
+  { type: 'presion_3', name: 'Presión 3' },
+  { type: 'presion_4', name: 'Presión 4' },
+  { type: 'presion_5', name: 'Presión 5' },
+];
+
+const FLOW_HISTORY = [
+  { type: 'flujo_entrada', name: 'Entrada cruda' },
+  { type: 'caudal_cruda', name: 'Tienda cruda' },
+  { type: 'flujo_produccion', name: 'Producción' },
+  { type: 'flujo_rechazo', name: 'Rechazo' },
+  { type: 'flujo_purificada', name: 'Purificada' },
+];
+
+function todoEnUnoSensor(product: any, codes: string[]) {
   const status = Array.isArray(product?.status) ? product.status : [];
-  const found = status.find((sensor: any) => codes.some((code) => safeLower(sensor?.code) === code || safeLower(sensor?.label) === code));
+  return status.find((sensor: any) => codes.some((code) => foldSensorKey(sensor?.code) === foldSensorKey(code) || foldSensorKey(sensor?.label) === foldSensorKey(code))) || null;
+}
+
+function todoEnUnoReading(product: any, codes: string[]) {
+  const found = todoEnUnoSensor(product, codes);
   if (found?.value == null || found.value === '') return null;
   return found.value;
 }
@@ -2562,30 +2599,105 @@ function hydraulicNumber(value: unknown): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
-const HYDRAULIC_CHARTS = [
-  { type: 'presion_in', title: 'Histórico de presión de entrada', unit: 'PSI', color: 'primary' as const },
-  { type: 'caudal_cruda', title: 'Histórico de caudal cruda', unit: 'L/min', color: 'info' as const },
-  { type: 'acumulado_cruda', title: 'Histórico de acumulado cruda', unit: 'L', color: 'success' as const },
-];
+const HISTORY_COLORS = ['#0288d1', '#2e7d32', '#ed6c02', '#7b1fa2', '#c62828'];
 
-function TodoEnUnoReadingsCard({ product, puntoId }: { product: any; puntoId?: string }) {
+function formatReadingValue(value: number | null, unit: string) {
+  if (value == null) return 'Sin lectura';
+  if (!unit) return value >= 0.5 ? 'Encendido' : 'Apagado';
+  return `${fNumber(value)} ${unit}`;
+}
+
+function formatReadingTime(value: unknown) {
+  const date = new Date(String(value || ''));
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Hermosillo' });
+}
+
+function HydraulicHistoryChart({ title, unit, categories, series }: { title: string; unit: string; categories: string[]; series: { name: string; data: (number | null)[] }[] }) {
+  const options = useChart({
+    chart: { type: 'line', toolbar: { show: false }, zoom: { enabled: false } },
+    colors: HISTORY_COLORS,
+    stroke: { width: 2, curve: 'smooth' },
+    legend: { show: true, position: 'top' },
+    xaxis: { categories, labels: { rotate: -45, style: { fontSize: '10px' } } },
+    yaxis: { labels: { formatter: (value: number) => fNumber(value) } },
+    tooltip: { shared: true, intersect: false, y: { formatter: (value: number) => `${fNumber(value)} ${unit}` } },
+  });
+  const hasPoints = categories.length > 0 && series.some((item) => item.data.length > 0);
+  return (
+    <Box>
+      <Typography variant="subtitle1" fontWeight="600" sx={{ mb: 1 }}>{title}</Typography>
+      {hasPoints ? (
+        <Chart type="line" series={series} options={options} height={280} />
+      ) : (
+        <Typography variant="body2" color="text.secondary">Todavía no hay lecturas en este periodo.</Typography>
+      )}
+    </Box>
+  );
+}
+
+function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigoTienda?: string }) {
   const [range, setRange] = useState<'today' | 'week'>('today');
   const [loading, setLoading] = useState(false);
-  const [sensors, setSensors] = useState<any[]>([]);
+  const [pressureChart, setPressureChart] = useState<{ categories: string[]; series: { name: string; data: (number | null)[] }[] }>({ categories: [], series: [] });
+  const [flowChart, setFlowChart] = useState<{ categories: string[]; series: { name: string; data: (number | null)[] }[] }>({ categories: [], series: [] });
 
   useEffect(() => {
-    if (!puntoId) return undefined;
+    const codigo = String(codigoTienda || '').trim();
+    if (!codigo) {
+      setPressureChart({ categories: [], series: [] });
+      setFlowChart({ categories: [], series: [] });
+      return undefined;
+    }
     let cancelled = false;
     setLoading(true);
-    fetch(`${CONFIG.API_BASE_URL_V2}/puntoVentas/${encodeURIComponent(String(puntoId))}/sensors/readings?timeRange=${range}`, {
-      headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-    })
-      .then((response) => (response.ok ? response.json() : []))
-      .then((payload) => {
-        if (!cancelled) setSensors(Array.isArray(payload) ? payload : []);
-      })
-      .catch(() => {
-        if (!cancelled) setSensors([]);
+    const start = new Date();
+    if (range === 'week') start.setDate(start.getDate() - 7);
+    else start.setHours(0, 0, 0, 0);
+    const interval = range === 'week' ? '1 hour' : '5 minutes';
+    const load = (items: { type: string; name: string }[]) => Promise.all(items.map((item) => fetch(
+      `${CONFIG.API_BASE_URL_V2}/timeseries?${new URLSearchParams({
+        codigoTienda: codigo,
+        sensorName: item.type,
+        resourceType: 'any',
+        interval,
+        startDate: start.toISOString(),
+      })}`,
+      { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+    ).then((response) => (response.ok ? response.json() : { data: [] })).catch(() => ({ data: [] })).then((payload) => ({ item, rows: Array.isArray(payload?.data) ? payload.data : [] }))));
+
+    Promise.all([load(PRESSURE_HISTORY), load(FLOW_HISTORY)])
+      .then(([pressures, flows]) => {
+        if (cancelled) return;
+        const build = (groups: { item: { name: string }; rows: { time_bucket?: string; avg_value?: number | string | null }[] }[]) => {
+          const buckets = new Map<number, Record<string, number>>();
+          groups.forEach(({ item, rows }) => {
+            rows.forEach((row) => {
+              const at = row.time_bucket ? new Date(row.time_bucket).getTime() : NaN;
+              const value = hydraulicNumber(row.avg_value);
+              if (Number.isNaN(at) || value == null) return;
+              const current = buckets.get(at) || {};
+              current[item.name] = value;
+              buckets.set(at, current);
+            });
+          });
+          const stamps = Array.from(buckets.keys()).sort((a, b) => a - b);
+          return {
+            categories: stamps.map((stamp) => new Date(stamp).toLocaleString('es-MX', {
+              day: range === 'week' ? '2-digit' : undefined,
+              month: range === 'week' ? 'short' : undefined,
+              hour: '2-digit',
+              minute: '2-digit',
+              timeZone: 'America/Hermosillo',
+            })),
+            series: groups.map(({ item }) => ({
+              name: item.name,
+              data: stamps.map((stamp) => buckets.get(stamp)?.[item.name] ?? null),
+            })).filter((item) => item.data.some((value) => value != null)),
+          };
+        };
+        setPressureChart(build(pressures));
+        setFlowChart(build(flows));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -2593,31 +2705,27 @@ function TodoEnUnoReadingsCard({ product, puntoId }: { product: any; puntoId?: s
     return () => {
       cancelled = true;
     };
-  }, [puntoId, range]);
+  }, [codigoTienda, range]);
 
-  const chartOf = (sensorType: string) => {
-    const sensor = sensors.find((item) => safeLower(item.sensorType) === sensorType);
-    const points = (Array.isArray(sensor?.readings) ? sensor.readings : [])
-      .map((reading: any) => ({ at: new Date(reading.timestamp || reading.createdAt), value: hydraulicNumber(reading.value) }))
-      .filter((point: { at: Date; value: number | null }) => !Number.isNaN(point.at.getTime()) && point.value != null)
-      .sort((a: { at: Date }, b: { at: Date }) => a.at.getTime() - b.at.getTime());
-    const lastPoint = points.length ? points[points.length - 1].value : null;
-    return {
-      current: hydraulicNumber(sensor?.latestReading?.value) ?? lastPoint,
-      chart: {
-        categories: points.map((point: { at: Date }) => point.at.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Hermosillo' })),
-        series: [{ name: sensor?.label || sensorType, data: points.map((point: { value: number }) => point.value) }],
-      },
-    };
-  };
+  const latest = (Array.isArray(product?.status) ? product.status : [])
+    .map((sensor: any) => new Date(sensor?.timestamp).getTime())
+    .filter((stamp: number) => !Number.isNaN(stamp))
+    .sort((a: number, b: number) => b - a)[0];
+  const eficiencia = hydraulicNumber(todoEnUnoReading(product, ['eficiencia']));
+  const acumulados = [
+    { label: 'Acumulado cruda', codes: ['acumulado_cruda'] },
+    { label: 'Acumulado producción', codes: ['acumulado_produccion'] },
+    { label: 'Acumulado rechazo', codes: ['acumulado_rechazo'] },
+  ].map((item) => ({ ...item, value: hydraulicNumber(todoEnUnoReading(product, item.codes)) })).filter((item) => item.value != null);
 
   return (
     <Card variant="outlined" sx={{ p: 2 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap', mb: 2 }}>
         <Box>
-          <Typography variant="h6">Histórico</Typography>
+          <Typography variant="h6">Equipo de osmosis</Typography>
           <Typography variant="body2" color="text.secondary">
-            {safeDisplayText(product?.name, 'Equipo hidráulico')}. Misma lectura por hora del punto de venta.
+            {safeDisplayText(product?.name, 'Todo en uno')}. Valores actuales y últimas lecturas
+            {latest ? `, ${formatReadingTime(latest)}` : ''}.
           </Typography>
         </Box>
         <ToggleButtonGroup exclusive size="small" value={range} onChange={(_event, value) => value && setRange(value)}>
@@ -2625,57 +2733,49 @@ function TodoEnUnoReadingsCard({ product, puntoId }: { product: any; puntoId?: s
           <ToggleButton value="week">7 días</ToggleButton>
         </ToggleButtonGroup>
       </Box>
-      {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}><CircularProgress size={28} /></Box>
-      ) : (
-        <Grid container spacing={2}>
-          {HYDRAULIC_CHARTS.map((item) => {
-            const series = chartOf(item.type);
-            return (
-              <Grid item xs={12} md={4} key={item.type}>
-                <Typography variant="subtitle1" fontWeight="600" gutterBottom>{item.title.replace('Histórico de ', '')}</Typography>
-                <Alert severity="success" icon={false} sx={{ mb: 2, py: 0.5, fontSize: '0.875rem', bgcolor: 'success.lighter', borderLeft: '4px solid', borderColor: 'success.main' }}>
-                  valores normales (sin metricas definidas)
-                </Alert>
-                <Box sx={{ p: 2.5, borderRadius: 2, bgcolor: `${item.color}.lighter`, border: '1px solid', borderColor: `${item.color}.main`, height: '100%' }}>
-                  <Typography variant="h4" fontWeight="700">
-                    {series.current == null ? '--' : fNumber(series.current)}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">{item.unit}</Typography>
-                  <Box sx={{ mt: 2, height: 200 }}>
-                    <NivelMiniChart chart={series.chart} title={item.title} unit={item.unit} autoScale />
-                  </Box>
-                </Box>
-              </Grid>
-            );
-          })}
-        </Grid>
-      )}
-      <Grid container spacing={2} sx={{ mt: 1 }}>
+      <Grid container spacing={2}>
         {TODO_EN_UNO_GROUPS.map((group) => (
           <Grid item xs={12} md={4} key={group.title}>
             <Typography variant="subtitle2" sx={{ mb: 1 }}>{group.title}</Typography>
             {group.rows.map((row) => {
-              const value = hydraulicNumber(todoEnUnoReading(product, row.codes));
+              const sensor = todoEnUnoSensor(product, row.codes);
+              const value = hydraulicNumber(sensor?.value);
               return (
-                <Box key={row.label} sx={{ p: 1.25, mb: 1, borderRadius: 1, bgcolor: 'grey.100', display: 'flex', justifyContent: 'space-between', gap: 2 }}>
-                  <Typography variant="body2">{row.label}</Typography>
-                  <Typography variant="body2" fontWeight="700">{value == null ? 'Sin lectura' : fNumber(value)}</Typography>
+                <Box key={row.label} sx={{ p: 1.25, mb: 1, borderRadius: 1, bgcolor: 'grey.100' }}>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
+                    <Typography variant="body2">{row.label}</Typography>
+                    <Typography variant="body2" fontWeight="700">{formatReadingValue(value, group.unit)}</Typography>
+                  </Box>
+                  {sensor?.timestamp ? (
+                    <Typography variant="caption" color="text.secondary">{formatReadingTime(sensor.timestamp)}</Typography>
+                  ) : null}
                 </Box>
               );
             })}
           </Grid>
         ))}
       </Grid>
-      {(() => {
-        const acumulado = hydraulicNumber(todoEnUnoReading(product, ['acumulado_cruda']));
-        if (acumulado == null) return null;
-        return (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-            Acumulado cruda: {fNumber(acumulado)} L
-          </Typography>
-        );
-      })()}
+      {(eficiencia != null || acumulados.length > 0) && (
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mt: 1 }}>
+          {eficiencia != null && <Typography variant="body2">Eficiencia: {fNumber(eficiencia)}%</Typography>}
+          {acumulados.map((item) => (
+            <Typography key={item.label} variant="body2">{item.label}: {fNumber(item.value)} L</Typography>
+          ))}
+        </Box>
+      )}
+      <Divider sx={{ my: 2 }} />
+      {loading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}><CircularProgress size={28} /></Box>
+      ) : (
+        <Grid container spacing={3}>
+          <Grid item xs={12} md={6}>
+            <HydraulicHistoryChart title="Histórico de presiones" unit="PSI" categories={pressureChart.categories} series={pressureChart.series} />
+          </Grid>
+          <Grid item xs={12} md={6}>
+            <HydraulicHistoryChart title="Histórico de flujos" unit="L/min" categories={flowChart.categories} series={flowChart.series} />
+          </Grid>
+        </Grid>
+      )}
     </Card>
   );
 }
