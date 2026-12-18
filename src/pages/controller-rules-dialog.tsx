@@ -22,18 +22,13 @@ import { get, patch } from "src/api/axiosHelper";
 
 import { toLatinDisplay } from "./meter-platform/latin-display";
 import { displayVolume } from "./meter-platform/meter-platform-demo";
+import { pulseFactor, FlowScaleBar, pressureScale, LITERS_PER_PULSE, PRESSURE_SENSORS, PressureScaleBar, flowRateFromPulse } from "./controller-scale";
 
 import type { Controller, ControllerRules, ControllerFlowRule, ControllerFlowRole, ControllerFlowAlarm, ControllerRelayRule, ControllerPressureAlarms, PressureAlarmChannel } from "./types";
 
 const INPUT_PINS = [16, 22];
 
 const FLUSH_EVERY_MS = 12 * 60 * 60 * 1000;
-const LITERS_PER_PULSE = 0.00303;
-
-function pulseFactor(value?: number) {
-  if (value == null || !Number.isFinite(value) || value <= 0 || Math.abs(value - 0.1) < 0.000001) return LITERS_PER_PULSE;
-  return value;
-}
 
 const FLOWS: Array<{
   role: ControllerFlowRole;
@@ -87,14 +82,6 @@ const RELAY_COLORS = ["#0369A1", "#059669", "#D97706"];
 const ALARM_OK = "#059669";
 const ALARM_WARN = "#D97706";
 const ALARM_BAD = "#DC2626";
-
-const PRESSURE_SENSORS = [
-  { sensor: 1, title: "S1 · GPIO 26", hint: "0.812 MPa" },
-  { sensor: 2, title: "S2 · GPIO 27", hint: "1.983 MPa" },
-  { sensor: 3, title: "S3 · GPIO 14", hint: "0.915 MPa" },
-  { sensor: 4, title: "S4 · GPIO 12", hint: "2.327 MPa" },
-  { sensor: 5, title: "S5 · GPIO 13", hint: "0.915 MPa" },
-];
 
 function thresholdText(value: number) {
   if (!Number.isFinite(value)) return "—";
@@ -169,6 +156,7 @@ function defaultPressureAlarms(): ControllerPressureAlarms {
       min_psi: 20,
       max_psi: 80,
       margin_psi: 5,
+      scale: 1,
       channel: "portal" as PressureAlarmChannel,
       email: "",
     })),
@@ -194,6 +182,7 @@ function copyPressureAlarms(saved?: ControllerPressureAlarms | null): Controller
       min_psi: Number.isFinite(minPsi) ? minPsi : sensor.min_psi,
       max_psi: Number.isFinite(maxPsi) ? maxPsi : sensor.max_psi,
       margin_psi: Number.isFinite(margin) ? margin : sensor.margin_psi,
+      scale: pressureScale(found.scale),
       channel,
       email: String(found.email || "").trim().slice(0, 80),
     };
@@ -657,21 +646,16 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
                     helperText="Máximo 15 caracteres."
                   />
                   {fixedPin ? (
-                    <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: "1fr", "@container (min-width: 480px)": { gridTemplateColumns: "1fr 1fr" } }}>
+                    <Stack spacing={1.5}>
                       <Box sx={{ px: 1.5, py: 1.25, borderRadius: 1, bgcolor: "#CCFBF1", border: "1px solid #5EEAD4" }}>
                         <Typography variant="body2" sx={{ fontWeight: 700 }}>GPIO {FLOWS[index]?.pin}</Typography>
                         <Typography variant="caption" color="text.secondary">Pin físico. Este flujo no lleva medidor digital.</Typography>
                       </Box>
-                      <TextField
-                        type="number"
-                        label="Factor de conversión"
-                        value={pulseFactor(flow.liters_per_pulse)}
-                        onChange={(event) => updateFlow(index, { liters_per_pulse: Number(event.target.value) })}
-                        inputProps={{ min: 0.0001, max: 100, step: 0.0001 }}
-                        fullWidth
-                        helperText="Sugerido Dragino DW-005: 0.00303 L por pulso. F = 5.5 × L/min."
+                      <FlowScaleBar
+                        litersPerPulse={flow.liters_per_pulse}
+                        onChange={(litersPerPulse) => updateFlow(index, { liters_per_pulse: litersPerPulse })}
                       />
-                    </Box>
+                    </Stack>
                   ) : (
                     <TextField
                       select
@@ -886,7 +870,7 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
                     fullWidth
                   />
                   <Typography variant="body2" color="text.secondary" sx={{ gridColumn: "1 / -1" }}>
-                    Factor de {rules.flows[1]?.name || "Tienda cruda"}: {pulseFactor(rules.flows[1]?.liters_per_pulse).toFixed(5)} L/pulso. Se configura en Flujos y medidores.
+                    A 5.5 pulsos/s: {rules.flows[1]?.name || "Tienda cruda"} {flowRateFromPulse(rules.flows[1]?.liters_per_pulse).toFixed(1)} L/min · {rules.flows[2]?.name || "Produccion"} {flowRateFromPulse(rules.flows[2]?.liters_per_pulse).toFixed(1)} L/min · {rules.flows[3]?.name || "Rechazo"} {flowRateFromPulse(rules.flows[3]?.liters_per_pulse).toFixed(1)} L/min.
                   </Typography>
                 </Box>
               )}
@@ -930,6 +914,7 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
                   />
                 </Box>
                 <Stack spacing={1.25} sx={{ mt: 1.5 }}>
+                  <PressureScaleBar mpa={meta?.mpa ?? 0.812} scale={sensor.scale} onChange={(scale) => updateAlarm(sensor.sensor, { scale })} />
                   <Stack direction="row" spacing={1}>
                     <TextField type="number" label="Mínimo (psi)" value={sensor.min_psi} onChange={(event) => updateAlarm(sensor.sensor, { min_psi: Number(event.target.value) })} inputProps={{ min: 0, max: 200, step: 1 }} fullWidth />
                     <TextField type="number" label="Máximo (psi)" value={sensor.max_psi} onChange={(event) => updateAlarm(sensor.sensor, { max_psi: Number(event.target.value) })} inputProps={{ min: 0, max: 200, step: 1 }} fullWidth />

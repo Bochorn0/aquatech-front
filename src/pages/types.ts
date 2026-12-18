@@ -359,6 +359,8 @@ export interface ControllerPressureSensorAlarm {
   min_psi: number;
   max_psi: number;
   margin_psi: number;
+  /** 1 conserva la fórmula del equipo. Por encima sube la lectura en psi. */
+  scale: number;
   channel: PressureAlarmChannel;
   email?: string;
 }
