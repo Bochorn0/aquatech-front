@@ -65,7 +65,19 @@ export default defineConfig(({ mode }) => {
     },
     server: { port: PORT, host: true, https: HTTPS_CONFIG },
     preview: { port: PORT, host: true },
-    // Strip console & debugger only for deployed production bundles (not devlocal)
-    esbuild: mode === 'production' ? { drop: ['console', 'debugger'] } : {},
+    // Vite 8 minifies with oxc, so esbuild.drop is ignored. Strip console only on the production build.
+    build:
+      mode === 'production'
+        ? {
+            rolldownOptions: {
+              output: {
+                minify: {
+                  compress: { dropConsole: true, dropDebugger: true },
+                  mangle: true,
+                },
+              },
+            },
+          }
+        : undefined,
   };
 });

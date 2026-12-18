@@ -25,7 +25,7 @@ import { displayVolume } from "./meter-platform/meter-platform-demo";
 
 import type { Controller, ControllerRules, ControllerFlowRule, ControllerFlowRole, ControllerFlowAlarm, ControllerRelayRule, ControllerPressureAlarms, PressureAlarmChannel } from "./types";
 
-const FLOW_PINS = [4, 19];
+const FLOW_PINS = [4, 17, 19];
 const INPUT_PINS = [4, 16, 17, 19, 22];
 
 const FLUSH_EVERY_MS = 12 * 60 * 60 * 1000;
@@ -45,34 +45,35 @@ const FLOWS: Array<{
   pin?: number;
 }> = [
   {
-    role: "gate",
+    role: "read",
     title: "1 · Agua cruda",
     name: "Agua cruda",
-    help: "Si este medidor no marca flujo, no arranca ningún relevador.",
-    origin: "pin",
-    pin: 4,
+    help: "Medidor digital. No lleva pin.",
+    origin: "platform",
   },
   {
     role: "chlorine",
     title: "2 · Agua cruda a tienda",
     name: "Cruda a tienda",
-    help: "Cuando este flujo es mayor a 0, enciende la bomba de cloro.",
+    help: "Pin físico GPIO 19. Con flujo enciende la bomba de cloro.",
     origin: "pin",
     pin: 19,
   },
   {
     role: "calc",
-    title: "3 · Rechazo",
-    name: "Rechazo",
-    help: "Se lee para cálculo. No enciende relevadores.",
-    origin: "platform",
+    title: "3 · Producción",
+    name: "Produccion",
+    help: "Pin físico GPIO 4. No se elige medidor.",
+    origin: "pin",
+    pin: 4,
   },
   {
     role: "calc",
-    title: "4 · Producción",
-    name: "Produccion",
-    help: "Se lee para cálculo. No enciende relevadores.",
-    origin: "platform",
+    title: "4 · Rechazo",
+    name: "Rechazo",
+    help: "Pin físico GPIO 17. No se elige medidor.",
+    origin: "pin",
+    pin: 17,
   },
   {
     role: "read",
@@ -238,23 +239,20 @@ function copyFlowAlarm(saved?: ControllerFlowAlarm): ControllerFlowAlarm {
 
 function copyFlow(index: number, saved: ControllerFlowRule | undefined, fallback: ControllerFlowRule): ControllerFlowRule {
   if (!saved) return fallback;
+  const sameOrigin = saved.origin === fallback.origin;
   const generic = !saved.name || /^Medidor \d+$/.test(saved.name);
-  const name = (generic ? fallback.name : saved.name).slice(0, 15);
-  if (saved.origin === "platform" || (saved.device_code && saved.origin !== "pin")) {
-    return { name, origin: "platform", role: fallback.role, device_code: saved.device_code || "", alarm: copyFlowAlarm(saved.alarm) };
+  const name = (!sameOrigin || generic ? fallback.name : saved.name).slice(0, 15);
+  if (fallback.origin === "platform") {
+    return { name, origin: "platform", role: fallback.role, device_code: sameOrigin ? saved.device_code || "" : "", alarm: copyFlowAlarm(saved.alarm) };
   }
-  if (saved.origin === "pin" || saved.pin) {
-    const pin = FLOW_PINS.includes(Number(saved.pin)) ? Number(saved.pin) : fallback.pin;
-    return {
-      name,
-      origin: "pin",
-      role: fallback.role,
-      pin,
-      liters_per_pulse: pulseFactor(saved.liters_per_pulse),
-      alarm: copyFlowAlarm(saved.alarm),
-    };
-  }
-  return { ...fallback, name };
+  return {
+    name,
+    origin: "pin",
+    role: fallback.role,
+    pin: fallback.pin,
+    liters_per_pulse: pulseFactor(saved.liters_per_pulse),
+    alarm: copyFlowAlarm(saved.alarm),
+  };
 }
 
 export function defaultRules(): ControllerRules {
@@ -329,14 +327,23 @@ export function stampFixedRules(rules: ControllerRules): ControllerRules {
     ...rules,
     flows: (rules.flows || []).map((flow, index) => {
       const meta = FLOWS[index];
-      if (!meta || meta.origin !== "pin" || meta.pin == null) return flow;
+      if (!meta) return flow;
+      if (meta.origin === "pin" && meta.pin != null) {
+        return {
+          ...flow,
+          name: flow.name || meta.name,
+          origin: "pin",
+          role: meta.role,
+          pin: meta.pin,
+          liters_per_pulse: pulseFactor(flow.liters_per_pulse),
+        };
+      }
       return {
-        ...flow,
         name: flow.name || meta.name,
-        origin: "pin",
+        origin: "platform",
         role: meta.role,
-        pin: meta.pin,
-        liters_per_pulse: pulseFactor(flow.liters_per_pulse),
+        device_code: flow.device_code || "",
+        alarm: flow.alarm,
       };
     }),
     relays: (rules.relays || []).map((relay) => {
@@ -359,11 +366,11 @@ export function validateControllerRules(rules: ControllerRules): string | null {
       return optional || flow.device_code?.trim() ? null : `${label}: elige el equipo en Medidores.`;
     }
     const pin = Number(flow.pin);
-    if (!FLOW_PINS.includes(pin)) return `${label}: elige GPIO 4 o GPIO 19.`;
+    if (!FLOW_PINS.includes(pin)) return `${label}: el pin fijo es GPIO 19, 4 o 17.`;
     const repeated = rules.flows.some(
       (other, otherIndex) => otherIndex !== index && other.origin !== "platform" && Number(other.pin) === pin
     );
-    if (repeated) return "GPIO 4 y GPIO 19 no se pueden repetir entre flujos.";
+    if (repeated) return "GPIO 19, 4 y 17 no se pueden repetir entre flujos.";
     const liters = pulseFactor(flow.liters_per_pulse);
     if (liters <= 0 || liters > 100) return `${label}: el factor de conversión va de 0.0001 a 100 litros por pulso.`;
     const alarm = flow.alarm;
@@ -581,14 +588,15 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
   };
 
   const flowRole = (index: number) => {
-    if (index <= 1) return "Arranque";
-    if (index <= 3) return "Cálculo";
+    const role = FLOWS[index]?.role;
+    if (role === "chlorine" || role === "gate") return "Arranque";
+    if (role === "calc") return "Cálculo";
     return "Lectura";
   };
 
   return (
     <Stack spacing={2.5}>
-      <MarkedSection mark="2" color="#0891B2" title="Flujos y medidores" subtitle="Pin físico en el controlador, o medidor digital guardado en la base.">
+      <MarkedSection mark="2" color="#0891B2" title="Flujos y medidores" subtitle="1 entrada y 5 purificada son medidores digitales. 2 cruda tienda es GPIO 19, 3 producción es GPIO 4 y 4 rechazo es GPIO 17.">
         <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1.5 }}>
           {metersLoading ? "Cargando medidores guardados…" : metersNote}
         </Typography>
@@ -811,7 +819,7 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
                     fullWidth
                   />
                   <Typography variant="body2" color="text.secondary" sx={{ gridColumn: "1 / -1" }}>
-                    Factor de conversión: {rules.flows[0]?.name || "Agua cruda"} {pulseFactor(rules.flows[0]?.liters_per_pulse).toFixed(5)} L/pulso · {rules.flows[1]?.name || "Cruda a tienda"} {pulseFactor(rules.flows[1]?.liters_per_pulse).toFixed(5)} L/pulso. Se configura en Flujos y medidores.
+                    Factor de conversión: {rules.flows[1]?.name || "Cruda a tienda"} {pulseFactor(rules.flows[1]?.liters_per_pulse).toFixed(5)} · {rules.flows[2]?.name || "Produccion"} {pulseFactor(rules.flows[2]?.liters_per_pulse).toFixed(5)} · {rules.flows[3]?.name || "Rechazo"} {pulseFactor(rules.flows[3]?.liters_per_pulse).toFixed(5)} L/pulso.
                   </Typography>
                 </Box>
               )}
