@@ -112,6 +112,7 @@ function defaultPressureAlarms(): ControllerPressureAlarms {
       min_psi: 20,
       max_psi: 80,
       margin_psi: 5,
+      scale: 1,
       channel: "portal" as PressureAlarmChannel,
       email: "",
     })),
@@ -131,12 +132,14 @@ function copyPressureAlarms(saved?: ControllerPressureAlarms | null): Controller
     const minPsi = Number(found.min_psi);
     const maxPsi = Number(found.max_psi);
     const margin = Number(found.margin_psi);
+    const scale = Number(found.scale);
     return {
       ...sensor,
       enabled: Boolean(found.enabled),
       min_psi: Number.isFinite(minPsi) ? minPsi : sensor.min_psi,
       max_psi: Number.isFinite(maxPsi) ? maxPsi : sensor.max_psi,
       margin_psi: Number.isFinite(margin) ? margin : sensor.margin_psi,
+      scale: Number.isFinite(scale) && scale >= 0.5 && scale <= 1.5 ? scale : 1,
       channel,
       email: String(found.email || "").trim().slice(0, 80),
     };
@@ -391,7 +394,10 @@ export function validateControllerRules(rules: ControllerRules): string | null {
   if (new Set(switchPins).size !== switchPins.length) return "La bomba de cruda y la de purificada no pueden usar el mismo interruptor.";
 
   const alarmError = rules.pressure_alarms.sensors.reduce<string | null>((found, sensor) => {
-    if (found || !sensor.enabled) return found;
+    if (found) return found;
+    const scale = Number(sensor.scale ?? 1);
+    if (!(scale >= 0.5 && scale <= 1.5)) return `S${sensor.sensor}: el factor de conversión va de 0.50 a 1.50.`;
+    if (!sensor.enabled) return found;
     if (!(sensor.min_psi < sensor.max_psi)) return `S${sensor.sensor}: el mínimo tiene que ser menor que el máximo.`;
     if (sensor.margin_psi < 0) return `S${sensor.sensor}: el margen no puede ser negativo.`;
     if (sensor.margin_psi * 2 >= sensor.max_psi - sensor.min_psi) return `S${sensor.sensor}: el margen amarillo tiene que dejar una zona verde.`;
@@ -869,6 +875,15 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
                     <TextField type="number" label="Margen (psi)" value={sensor.margin_psi} onChange={(event) => updateAlarm(sensor.sensor, { margin_psi: Number(event.target.value) })} inputProps={{ min: 0, max: 50, step: 1 }} fullWidth helperText="Zona amarilla" />
                   </Stack>
                   <TextField
+                    type="number"
+                    label="Factor de conversión"
+                    value={sensor.scale ?? 1}
+                    onChange={(event) => updateAlarm(sensor.sensor, { scale: Number(event.target.value) })}
+                    inputProps={{ min: 0.5, max: 1.5, step: 0.01 }}
+                    fullWidth
+                    helperText="1.00 deja la lectura igual. Va de 0.50 a 1.50. La pantalla del controlador usa el mismo factor."
+                  />
+                  <TextField
                     select
                     label="Aviso"
                     value={sensor.channel}
@@ -924,7 +939,7 @@ export function ControllerRulesDialog({ controller, onClose, onSaved }: Props) {
       Swal.fire({
         icon: "success",
         title: "Reglas guardadas",
-        text: "Quedaron guardadas en el portal. El controlador las aplicará cuando se actualice.",
+        text: "Quedaron guardadas. El controlador las aplica en el siguiente sync, y un cambio de factor en la pantalla también se guarda aquí.",
         timer: 2200,
         showConfirmButton: false,
       });

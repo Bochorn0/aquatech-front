@@ -2613,6 +2613,13 @@ function formatReadingTime(value: unknown) {
   return date.toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Hermosillo' });
 }
 
+function formatPumpOn(value: unknown) {
+  const raw = Number(value);
+  if (!Number.isFinite(raw) || raw <= 0) return 'Sin encendido registrado';
+  const stamp = raw > 1e12 ? raw : raw * 1000;
+  return formatReadingTime(stamp) || 'Sin encendido registrado';
+}
+
 function HydraulicHistoryChart({ title, unit, categories, series }: { title: string; unit: string; categories: string[]; series: { name: string; data: (number | null)[] }[] }) {
   const options = useChart({
     chart: { type: 'line', toolbar: { show: false }, zoom: { enabled: false } },
@@ -2746,9 +2753,16 @@ function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigo
                     <Typography variant="body2">{row.label}</Typography>
                     <Typography variant="body2" fontWeight="700">{formatReadingValue(value, group.unit)}</Typography>
                   </Box>
-                  {sensor?.timestamp ? (
-                    <Typography variant="caption" color="text.secondary">{formatReadingTime(sensor.timestamp)}</Typography>
-                  ) : null}
+                  {group.unit ? (
+                    sensor?.timestamp ? (
+                      <Typography variant="caption" color="text.secondary">Última lectura {formatReadingTime(sensor.timestamp)}</Typography>
+                    ) : null
+                  ) : (
+                    <Typography variant="caption" color="text.secondary">
+                      Último encendido: {formatPumpOn(todoEnUnoReading(product, [`${row.codes[0]}_on`]))}
+                      {sensor?.timestamp ? ` · ${formatReadingTime(sensor.timestamp)}` : ''}
+                    </Typography>
+                  )}
                 </Box>
               );
             })}

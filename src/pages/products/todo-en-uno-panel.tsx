@@ -194,12 +194,20 @@ export function TodoEnUnoPanel({ product }: { product: Product }) {
               <Typography variant="subtitle1" sx={{ mb: 1 }}>{group.title}</Typography>
               {group.rows.map((row) => {
                 const value = readingOf(status, row.codes);
+                const lastOn = group.unit ? null : readingOf(status, [`${row.codes[0]}_on`]);
                 return (
-                  <Box key={row.label} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, py: 0.75, borderBottom: '1px solid', borderColor: 'divider' }}>
-                    <Typography variant="body2">{row.label}</Typography>
-                    <Typography variant="body2" fontWeight="bold">
-                      {value == null ? 'Sin lectura' : `${fNumber(value)}${group.unit ? ` ${group.unit}` : ''}`}
-                    </Typography>
+                  <Box key={row.label} sx={{ py: 0.75, borderBottom: '1px solid', borderColor: 'divider' }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
+                      <Typography variant="body2">{row.label}</Typography>
+                      <Typography variant="body2" fontWeight="bold">
+                        {value == null ? 'Sin lectura' : `${fNumber(value)}${group.unit ? ` ${group.unit}` : ''}`}
+                      </Typography>
+                    </Box>
+                    {group.unit ? null : (
+                      <Typography variant="caption" color="text.secondary">
+                        Último encendido: {Number(lastOn) > 0 ? new Date(Number(lastOn) > 1e12 ? Number(lastOn) : Number(lastOn) * 1000).toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Hermosillo' }) : 'Sin encendido registrado'}
+                      </Typography>
+                    )}
                   </Box>
                 );
               })}

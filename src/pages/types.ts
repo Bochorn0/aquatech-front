@@ -359,6 +359,7 @@ export interface ControllerPressureSensorAlarm {
   min_psi: number;
   max_psi: number;
   margin_psi: number;
+  scale?: number;
   channel: PressureAlarmChannel;
   email?: string;
 }
