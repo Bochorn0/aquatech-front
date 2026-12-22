@@ -22,6 +22,7 @@ import { get, patch } from "src/api/axiosHelper";
 
 import { toLatinDisplay } from "./meter-platform/latin-display";
 import { displayVolume } from "./meter-platform/meter-platform-demo";
+import { flowLpm, pulseFactor, FlowScaleBar, PressureScaleBar, litersPerPulseFromLpm } from "./controller-scale";
 
 import type { Controller, ControllerRules, ControllerFlowRule, ControllerFlowRole, ControllerFlowAlarm, ControllerRelayRule, ControllerPressureAlarms, PressureAlarmChannel } from "./types";
 
@@ -29,12 +30,7 @@ const FLOW_PINS = [4, 17, 19];
 const INPUT_PINS = [4, 16, 17, 19, 22];
 
 const FLUSH_EVERY_MS = 12 * 60 * 60 * 1000;
-const LITERS_PER_PULSE = 0.00303;
-
-function pulseFactor(value?: number) {
-  if (value == null || !Number.isFinite(value) || value <= 0 || Math.abs(value - 0.1) < 0.000001) return LITERS_PER_PULSE;
-  return value;
-}
+const LITERS_PER_PULSE = litersPerPulseFromLpm(1);
 
 const FLOWS: Array<{
   role: ControllerFlowRole;
@@ -374,8 +370,8 @@ export function validateControllerRules(rules: ControllerRules): string | null {
       (other, otherIndex) => otherIndex !== index && other.origin !== "platform" && Number(other.pin) === pin
     );
     if (repeated) return "GPIO 19, 4 y 17 no se pueden repetir entre flujos.";
-    const liters = pulseFactor(flow.liters_per_pulse);
-    if (liters <= 0 || liters > 100) return `${label}: el factor de conversión va de 0.0001 a 100 litros por pulso.`;
+    const liters = flowLpm(flow.liters_per_pulse);
+    if (liters < 0.1 || liters > 10) return `${label}: el factor de conversión va de 0.1 a 10.0 L/min.`;
     const alarm = flow.alarm;
     if (alarm?.enabled) {
       if (!(alarm.min_lpm < alarm.max_lpm)) return `${label}: el mínimo del semáforo tiene que ser menor que el máximo.`;
@@ -630,14 +626,9 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
                         <Typography variant="body2" sx={{ fontWeight: 700 }}>GPIO {FLOWS[index]?.pin}</Typography>
                         <Typography variant="caption" color="text.secondary">Pin fijo. No se elige.</Typography>
                       </Box>
-                      <TextField
-                        type="number"
-                        label="Factor de conversión"
-                        value={pulseFactor(flow.liters_per_pulse)}
-                        onChange={(event) => updateFlow(index, { origin: "pin", pin: FLOWS[index]?.pin, liters_per_pulse: Number(event.target.value) })}
-                        inputProps={{ min: 0.0001, max: 100, step: 0.0001 }}
-                        fullWidth
-                        helperText="Sugerido Dragino DW-005: 0.00303 L por pulso. F = 5.5 × L/min."
+                      <FlowScaleBar
+                        litersPerPulse={flow.liters_per_pulse}
+                        onChange={(liters) => updateFlow(index, { origin: "pin", pin: FLOWS[index]?.pin, liters_per_pulse: liters })}
                       />
                     </Box>
                   ) : (
@@ -825,7 +816,7 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
                     fullWidth
                   />
                   <Typography variant="body2" color="text.secondary" sx={{ gridColumn: "1 / -1" }}>
-                    Factor de conversión: {rules.flows[1]?.name || "Cruda a tienda"} {pulseFactor(rules.flows[1]?.liters_per_pulse).toFixed(5)} · {rules.flows[2]?.name || "Produccion"} {pulseFactor(rules.flows[2]?.liters_per_pulse).toFixed(5)} · {rules.flows[3]?.name || "Rechazo"} {pulseFactor(rules.flows[3]?.liters_per_pulse).toFixed(5)} L/pulso.
+                    Factor de conversión: {rules.flows[1]?.name || "Cruda a tienda"} {flowLpm(rules.flows[1]?.liters_per_pulse).toFixed(1)} · {rules.flows[2]?.name || "Produccion"} {flowLpm(rules.flows[2]?.liters_per_pulse).toFixed(1)} · {rules.flows[3]?.name || "Rechazo"} {flowLpm(rules.flows[3]?.liters_per_pulse).toFixed(1)} L/min.
                   </Typography>
                 </Box>
               )}
@@ -874,14 +865,9 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
                     <TextField type="number" label="Máximo (psi)" value={sensor.max_psi} onChange={(event) => updateAlarm(sensor.sensor, { max_psi: Number(event.target.value) })} inputProps={{ min: 0, max: 200, step: 1 }} fullWidth />
                     <TextField type="number" label="Margen (psi)" value={sensor.margin_psi} onChange={(event) => updateAlarm(sensor.sensor, { margin_psi: Number(event.target.value) })} inputProps={{ min: 0, max: 50, step: 1 }} fullWidth helperText="Zona amarilla" />
                   </Stack>
-                  <TextField
-                    type="number"
-                    label="Factor de conversión"
-                    value={sensor.scale ?? 1}
-                    onChange={(event) => updateAlarm(sensor.sensor, { scale: Number(event.target.value) })}
-                    inputProps={{ min: 0.5, max: 1.5, step: 0.01 }}
-                    fullWidth
-                    helperText="1.00 deja la lectura igual. Va de 0.50 a 1.50. La pantalla del controlador usa el mismo factor."
+                  <PressureScaleBar
+                    scale={sensor.scale}
+                    onChange={(scale) => updateAlarm(sensor.sensor, { scale })}
                   />
                   <TextField
                     select
