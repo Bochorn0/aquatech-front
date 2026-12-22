@@ -22,18 +22,14 @@ import { get, patch } from "src/api/axiosHelper";
 
 import { toLatinDisplay } from "./meter-platform/latin-display";
 import { displayVolume } from "./meter-platform/meter-platform-demo";
+import { flowLpm, pulseFactor, FlowScaleBar, PressureScaleBar, litersPerPulseFromLpm } from "./controller-scale";
 
 import type { Controller, ControllerRules, ControllerFlowRule, ControllerFlowRole, ControllerFlowAlarm, ControllerRelayRule, ControllerPressureAlarms, PressureAlarmChannel } from "./types";
 
 const INPUT_PINS = [16, 22];
 
 const FLUSH_EVERY_MS = 12 * 60 * 60 * 1000;
-const LITERS_PER_PULSE = 0.00303;
-
-function pulseFactor(value?: number) {
-  if (value == null || !Number.isFinite(value) || value <= 0 || Math.abs(value - 0.1) < 0.000001) return LITERS_PER_PULSE;
-  return value;
-}
+const LITERS_PER_PULSE = litersPerPulseFromLpm(1);
 
 const FLOWS: Array<{
   role: ControllerFlowRole;
@@ -411,8 +407,8 @@ export function validateControllerRules(rules: ControllerRules): string | null {
     const pin = Number(flow.pin);
     const expected = Number(FLOWS[index]?.pin);
     if (pin !== expected) return `${label}: este flujo va en GPIO ${expected}.`;
-    const liters = pulseFactor(flow.liters_per_pulse);
-    if (liters <= 0 || liters > 100) return `${label}: el factor de conversión va de 0.0001 a 100 litros por pulso.`;
+    const liters = flowLpm(flow.liters_per_pulse);
+    if (liters < 0.1 || liters > 10) return `${label}: el factor de conversión va de 0.1 a 10.0 L/min.`;
     const alarm = flow.alarm;
     if (alarm?.enabled) {
       if (!(alarm.min_lpm < alarm.max_lpm)) return `${label}: el mínimo del semáforo tiene que ser menor que el máximo.`;
@@ -668,14 +664,9 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
                         <Typography variant="body2" sx={{ fontWeight: 700 }}>GPIO {FLOWS[index]?.pin}</Typography>
                         <Typography variant="caption" color="text.secondary">Pin físico. Este flujo no lleva medidor digital.</Typography>
                       </Box>
-                      <TextField
-                        type="number"
-                        label="Factor de conversión"
-                        value={pulseFactor(flow.liters_per_pulse)}
-                        onChange={(event) => updateFlow(index, { liters_per_pulse: Number(event.target.value) })}
-                        inputProps={{ min: 0.0001, max: 100, step: 0.0001 }}
-                        fullWidth
-                        helperText="Sugerido Dragino DW-005: 0.00303 L por pulso. F = 5.5 × L/min."
+                      <FlowScaleBar
+                        litersPerPulse={flow.liters_per_pulse}
+                        onChange={(liters) => updateFlow(index, { liters_per_pulse: liters })}
                       />
                     </Box>
                   ) : (
@@ -892,7 +883,7 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
                     fullWidth
                   />
                   <Typography variant="body2" color="text.secondary" sx={{ gridColumn: "1 / -1" }}>
-                    Factor de {rules.flows[1]?.name || "Tienda cruda"}: {pulseFactor(rules.flows[1]?.liters_per_pulse).toFixed(5)} L/pulso. Se configura en Flujos y medidores.
+                    Factor de {rules.flows[1]?.name || "Tienda cruda"}: {flowLpm(rules.flows[1]?.liters_per_pulse).toFixed(1)} L/min. Se configura en Flujos y medidores.
                   </Typography>
                 </Box>
               )}
@@ -941,14 +932,9 @@ export function ControllerRulesFields({ rules, onChange, active }: FieldsProps) 
                     <TextField type="number" label="Máximo (psi)" value={sensor.max_psi} onChange={(event) => updateAlarm(sensor.sensor, { max_psi: Number(event.target.value) })} inputProps={{ min: 0, max: 200, step: 1 }} fullWidth />
                     <TextField type="number" label="Margen (psi)" value={sensor.margin_psi} onChange={(event) => updateAlarm(sensor.sensor, { margin_psi: Number(event.target.value) })} inputProps={{ min: 0, max: 50, step: 1 }} fullWidth />
                   </Stack>
-                  <TextField
-                    type="number"
-                    label="Factor de conversión"
-                    value={sensor.scale ?? 1}
-                    onChange={(event) => updateAlarm(sensor.sensor, { scale: Number(event.target.value) })}
-                    inputProps={{ min: 0.5, max: 1.5, step: 0.01 }}
-                    fullWidth
-                    helperText="1.00 deja la lectura igual. Va de 0.50 a 1.50."
+                  <PressureScaleBar
+                    scale={sensor.scale}
+                    onChange={(scale) => updateAlarm(sensor.sensor, { scale })}
                   />
                   <SemaphoreLegend
                     min={sensor.min_psi}
