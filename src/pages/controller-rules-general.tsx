@@ -240,7 +240,11 @@ function copyFlow(index: number, saved: ControllerFlowRule | undefined, fallback
   if (!saved) return fallback;
   const sameOrigin = saved.origin === fallback.origin;
   const generic = !saved.name || /^Medidor \d+$/.test(saved.name);
-  const name = (!sameOrigin || generic ? fallback.name : saved.name).slice(0, 15);
+  const swapped = fallback.origin === "pin" && (
+    (fallback.pin === 4 && /^rechazo$/i.test(saved.name || ""))
+    || (fallback.pin === 17 && /^producci[oó]n$/i.test(saved.name || ""))
+  );
+  const name = (!sameOrigin || generic || swapped ? fallback.name : saved.name).slice(0, 15);
   if (fallback.origin === "platform") {
     return { name, origin: "platform", role: fallback.role, device_code: sameOrigin ? saved.device_code || "" : "", alarm: copyFlowAlarm(saved.alarm) };
   }
@@ -330,7 +334,7 @@ export function stampFixedRules(rules: ControllerRules): ControllerRules {
       if (meta.origin === "pin" && meta.pin != null) {
         return {
           ...flow,
-          name: flow.name || meta.name,
+          name: meta.name,
           origin: "pin",
           role: meta.role,
           pin: meta.pin,

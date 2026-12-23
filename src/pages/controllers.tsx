@@ -64,7 +64,10 @@ export default function ControllersPage() {
 
   useEffect(() => {
     get<Cliente[]>(`/clients`).then(setClients).catch((error) => console.error("Error fetching clients:", error));
-    get<Controller[]>(`/controllers`).then(setControllers).catch((error) => console.error("Error fetching controllers:", error));
+    const load = () => get<Controller[]>(`/controllers`).then(setControllers).catch((error) => console.error("Error fetching controllers:", error));
+    load();
+    const timer = window.setInterval(load, 30000);
+    return () => window.clearInterval(timer);
   }, []);
 
   const filtered = useMemo(() => {

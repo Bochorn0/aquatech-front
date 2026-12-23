@@ -290,7 +290,11 @@ function copyFlowAlarm(saved?: ControllerFlowAlarm): ControllerFlowAlarm {
 function copyFlow(_index: number, saved: ControllerFlowRule | undefined, fallback: ControllerFlowRule): ControllerFlowRule {
   if (!saved) return fallback;
   const generic = !saved.name || /^Medidor \d+$/.test(saved.name);
-  const name = (generic ? fallback.name : saved.name).slice(0, 15);
+  const swapped = fallback.origin === "pin" && (
+    (fallback.pin === 4 && /^rechazo$/i.test(saved.name || ""))
+    || (fallback.pin === 17 && /^producci[oó]n$/i.test(saved.name || ""))
+  );
+  const name = (generic || swapped ? fallback.name : saved.name).slice(0, 15);
   const alarm = copyFlowAlarm(saved.alarm);
   if (fallback.origin === "pin") {
     return {
@@ -379,7 +383,7 @@ export function stampFixedRules(rules: ControllerRules): ControllerRules {
       if (!meta || meta.origin !== "pin") return flow;
       return {
         ...flow,
-        name: flow.name || meta.name,
+        name: meta.name,
         origin: "pin",
         role: meta.role,
         pin: meta.pin,

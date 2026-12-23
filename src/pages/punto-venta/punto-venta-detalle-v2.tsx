@@ -3,6 +3,8 @@ import { Helmet } from 'react-helmet-async';
 import { useParams } from 'react-router-dom';
 import { useRef, useMemo, useState, useEffect } from 'react';
 
+import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
+import { DatePicker, LocalizationProvider } from '@mui/x-date-pickers';
 import { useTheme } from '@mui/material/styles';
 import CardHeader from '@mui/material/CardHeader';
 import {
@@ -25,8 +27,6 @@ import {
   FormControl,
   DialogActions,
   DialogContent,
-  ToggleButton,
-  ToggleButtonGroup,
   CircularProgress
 } from '@mui/material';
 
@@ -61,6 +61,7 @@ import { Chart, useChart } from 'src/components/chart';
 import { PvDetalleErrorBoundary } from 'src/components/pv-detalle-error-boundary';
 
 import { ExportReportButton } from './export-button';
+import { MensajesRecibidosCard } from './mensajes-recibidos';
 import {
   TuyaNivelSection,
   prepareChartDataTuya,
@@ -1137,6 +1138,14 @@ export default function PuntoVentaDetalleV2() {
                   </Grid>
                 )}
               </Grid>
+              </PvDetalleErrorBoundary>
+            </Grid>
+          )}
+
+          {id && (
+            <Grid item xs={12}>
+              <PvDetalleErrorBoundary name="Mensajes recibidos">
+                <MensajesRecibidosCard puntoId={String(id)} />
               </PvDetalleErrorBoundary>
             </Grid>
           )}
@@ -2567,12 +2576,21 @@ const TODO_EN_UNO_GROUPS = [
 ];
 
 const PRESSURE_HISTORY = [
-  { type: 'presion_in', name: 'Entrada' },
+  { type: 'presion_in', name: 'Presión 1' },
   { type: 'presion_2', name: 'Presión 2' },
   { type: 'presion_3', name: 'Presión 3' },
   { type: 'presion_4', name: 'Presión 4' },
   { type: 'presion_5', name: 'Presión 5' },
 ];
+
+type HydraulicHistoryRange = '1d' | '3d' | '7d' | 'custom';
+
+function historyIntervalForSpan(start: Date, end: Date) {
+  const hours = Math.max(1, (end.getTime() - start.getTime()) / (60 * 60 * 1000));
+  if (hours <= 26) return '5 minutes';
+  if (hours <= 74) return '15 minutes';
+  return '1 hour';
+}
 
 const FLOW_HISTORY = [
   { type: 'flujo_entrada', name: 'Entrada cruda' },
@@ -2644,7 +2662,9 @@ function HydraulicHistoryChart({ title, unit, categories, series }: { title: str
 }
 
 function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigoTienda?: string }) {
-  const [range, setRange] = useState<'today' | 'week'>('today');
+  const [range, setRange] = useState<HydraulicHistoryRange>('1d');
+  const [customStart, setCustomStart] = useState(dayjs().subtract(1, 'day'));
+  const [customEnd, setCustomEnd] = useState(dayjs());
   const [loading, setLoading] = useState(false);
   const [pressureChart, setPressureChart] = useState<{ categories: string[]; series: { name: string; data: (number | null)[] }[] }>({ categories: [], series: [] });
   const [flowChart, setFlowChart] = useState<{ categories: string[]; series: { name: string; data: (number | null)[] }[] }>({ categories: [], series: [] });
@@ -2656,12 +2676,19 @@ function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigo
       setFlowChart({ categories: [], series: [] });
       return undefined;
     }
+    const end = range === 'custom' ? customEnd.endOf('day').toDate() : new Date();
+    const start = range === 'custom'
+      ? customStart.startOf('day').toDate()
+      : new Date(end.getTime() - (range === '7d' ? 7 : range === '3d' ? 3 : 1) * 24 * 60 * 60 * 1000);
+    if (range === 'custom' && (!customStart.isValid() || !customEnd.isValid() || customEnd.isBefore(customStart, 'day'))) {
+      setPressureChart({ categories: [], series: [] });
+      setFlowChart({ categories: [], series: [] });
+      return undefined;
+    }
     let cancelled = false;
     setLoading(true);
-    const start = new Date();
-    if (range === 'week') start.setDate(start.getDate() - 7);
-    else start.setHours(0, 0, 0, 0);
-    const interval = range === 'week' ? '1 hour' : '5 minutes';
+    const interval = historyIntervalForSpan(start, end);
+    const showDate = range !== '1d';
     const load = (items: { type: string; name: string }[]) => Promise.all(items.map((item) => fetch(
       `${CONFIG.API_BASE_URL_V2}/timeseries?${new URLSearchParams({
         codigoTienda: codigo,
@@ -2669,6 +2696,7 @@ function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigo
         resourceType: 'any',
         interval,
         startDate: start.toISOString(),
+        endDate: end.toISOString(),
       })}`,
       { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
     ).then((response) => (response.ok ? response.json() : { data: [] })).catch(() => ({ data: [] })).then((payload) => ({ item, rows: Array.isArray(payload?.data) ? payload.data : [] }))));
@@ -2691,8 +2719,8 @@ function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigo
           const stamps = Array.from(buckets.keys()).sort((a, b) => a - b);
           return {
             categories: stamps.map((stamp) => new Date(stamp).toLocaleString('es-MX', {
-              day: range === 'week' ? '2-digit' : undefined,
-              month: range === 'week' ? 'short' : undefined,
+              day: showDate ? '2-digit' : undefined,
+              month: showDate ? 'short' : undefined,
               hour: '2-digit',
               minute: '2-digit',
               timeZone: 'America/Hermosillo',
@@ -2712,7 +2740,7 @@ function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigo
     return () => {
       cancelled = true;
     };
-  }, [codigoTienda, range]);
+  }, [codigoTienda, range, customStart, customEnd]);
 
   const latest = (Array.isArray(product?.status) ? product.status : [])
     .map((sensor: any) => new Date(sensor?.timestamp).getTime())
@@ -2735,10 +2763,6 @@ function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigo
             {latest ? `, ${formatReadingTime(latest)}` : ''}.
           </Typography>
         </Box>
-        <ToggleButtonGroup exclusive size="small" value={range} onChange={(_event, value) => value && setRange(value)}>
-          <ToggleButton value="today">Hoy</ToggleButton>
-          <ToggleButton value="week">7 días</ToggleButton>
-        </ToggleButtonGroup>
       </Box>
       <Grid container spacing={2}>
         {TODO_EN_UNO_GROUPS.map((group) => (
@@ -2778,6 +2802,41 @@ function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigo
         </Box>
       )}
       <Divider sx={{ my: 2 }} />
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center', mb: 2 }}>
+        <FormControl size="small" sx={{ minWidth: 200 }}>
+          <InputLabel id="osmosis-historico-range-label">Periodo histórico</InputLabel>
+          <Select
+            labelId="osmosis-historico-range-label"
+            label="Periodo histórico"
+            value={range}
+            onChange={(event) => setRange(event.target.value as HydraulicHistoryRange)}
+          >
+            <MenuItem value="1d">Último día</MenuItem>
+            <MenuItem value="3d">Últimos 3 días</MenuItem>
+            <MenuItem value="7d">Últimos 7 días</MenuItem>
+            <MenuItem value="custom">Personalizado</MenuItem>
+          </Select>
+        </FormControl>
+        {range === 'custom' && (
+          <LocalizationProvider dateAdapter={AdapterDayjs}>
+            <DatePicker
+              label="Desde"
+              value={customStart}
+              onChange={(value) => value && setCustomStart(value)}
+              maxDate={customEnd}
+              slotProps={{ textField: { size: 'small' } }}
+            />
+            <DatePicker
+              label="Hasta"
+              value={customEnd}
+              onChange={(value) => value && setCustomEnd(value)}
+              minDate={customStart}
+              maxDate={dayjs()}
+              slotProps={{ textField: { size: 'small' } }}
+            />
+          </LocalizationProvider>
+        )}
+      </Box>
       {loading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}><CircularProgress size={28} /></Box>
       ) : (

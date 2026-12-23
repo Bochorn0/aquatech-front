@@ -211,7 +211,10 @@ export default function ControllerDetailPage() {
             </Typography>
             <Typography variant="h6" sx={{ overflowWrap: "anywhere" }}>{title}</Typography>
             {!isNew && ready && !missing ? (
-              <Typography variant="body2" color="text.secondary">{clientName(clients, form.cliente)}</Typography>
+              <Typography variant="body2" color="text.secondary">
+                {clientName(clients, form.cliente)}
+                {form.online ? " · En línea" : " · Fuera de línea"}
+              </Typography>
             ) : null}
           </Box>
           {!missing && (
