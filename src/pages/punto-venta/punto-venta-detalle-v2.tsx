@@ -2626,7 +2626,12 @@ function formatReadingValue(value: number | null, unit: string) {
 }
 
 function formatReadingTime(value: unknown) {
-  const date = new Date(String(value || ''));
+  if (value == null || value === '') return '';
+  const raw = typeof value === 'number' ? value : Number(String(value).trim());
+  const numericStamp = Number.isFinite(raw) && /^\d+(\.\d+)?$/.test(String(value).trim());
+  const date = numericStamp
+    ? new Date(raw > 1e12 ? raw : raw * 1000)
+    : new Date(String(value));
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Hermosillo' });
 }
@@ -2650,6 +2655,12 @@ function formatRelaySeconds(value: unknown) {
   if (!Number.isFinite(raw) || raw < 0) return 'Sin dato';
   return `${raw % 1 === 0 ? raw.toFixed(0) : raw.toFixed(1)} s`;
 }
+
+const RELAY_DETAIL_LABELS: Record<string, { on: string; off: string; seconds: string }> = {
+  relay_1: { on: 'Último encendido bomba', off: 'Último apagado bomba', seconds: 'Tiempo bomba (s)' },
+  relay_2: { on: 'Último encendido cloro', off: 'Último apagado cloro', seconds: 'Tiempo cloro (s)' },
+  relay_3: { on: 'Último encendido flush', off: 'Último apagado flush', seconds: 'Tiempo flush (s)' },
+};
 
 function HydraulicHistoryChart({ title, unit, categories, series }: { title: string; unit: string; categories: string[]; series: { name: string; data: (number | null)[] }[] }) {
   const options = useChart({
@@ -2784,6 +2795,7 @@ function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigo
             {group.rows.map((row) => {
               const sensor = todoEnUnoSensor(product, row.codes);
               const value = hydraulicNumber(sensor?.value);
+              const relayLabels = RELAY_DETAIL_LABELS[row.codes[0]];
               return (
                 <Box key={row.label} sx={{ p: 1.25, mb: 1, borderRadius: 1, bgcolor: 'grey.100' }}>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
@@ -2797,13 +2809,13 @@ function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigo
                   ) : (
                     <>
                       <Typography variant="caption" color="text.secondary" display="block">
-                        Último encendido: {formatPumpOn(todoEnUnoReading(product, [`${row.codes[0]}_on`]))}
+                        Último encendido: {formatPumpOn(todoEnUnoReading(product, [`${row.codes[0]}_on`, relayLabels?.on || '']))}
                       </Typography>
                       <Typography variant="caption" color="text.secondary" display="block">
-                        Último apagado: {formatPumpOff(todoEnUnoReading(product, [`${row.codes[0]}_off`]))}
+                        Último apagado: {formatPumpOff(todoEnUnoReading(product, [`${row.codes[0]}_off`, relayLabels?.off || '']))}
                       </Typography>
                       <Typography variant="caption" color="text.secondary" display="block">
-                        Encendido en el último minuto: {formatRelaySeconds(todoEnUnoReading(product, [`${row.codes[0]}_s`]))}
+                        Encendido en el último minuto: {formatRelaySeconds(todoEnUnoReading(product, [`${row.codes[0]}_s`, relayLabels?.seconds || '']))}
                         {sensor?.timestamp ? ` · ${formatReadingTime(sensor.timestamp)}` : ''}
                       </Typography>
                     </>
