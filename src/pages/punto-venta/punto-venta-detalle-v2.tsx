@@ -2638,6 +2638,19 @@ function formatPumpOn(value: unknown) {
   return formatReadingTime(stamp) || 'Sin encendido registrado';
 }
 
+function formatPumpOff(value: unknown) {
+  const raw = Number(value);
+  if (!Number.isFinite(raw) || raw <= 0) return 'Sin apagado registrado';
+  const stamp = raw > 1e12 ? raw : raw * 1000;
+  return formatReadingTime(stamp) || 'Sin apagado registrado';
+}
+
+function formatRelaySeconds(value: unknown) {
+  const raw = Number(value);
+  if (!Number.isFinite(raw) || raw < 0) return 'Sin dato';
+  return `${raw % 1 === 0 ? raw.toFixed(0) : raw.toFixed(1)} s`;
+}
+
 function HydraulicHistoryChart({ title, unit, categories, series }: { title: string; unit: string; categories: string[]; series: { name: string; data: (number | null)[] }[] }) {
   const options = useChart({
     chart: { type: 'line', toolbar: { show: false }, zoom: { enabled: false } },
@@ -2782,10 +2795,18 @@ function TodoEnUnoReadingsCard({ product, codigoTienda }: { product: any; codigo
                       <Typography variant="caption" color="text.secondary">Última lectura {formatReadingTime(sensor.timestamp)}</Typography>
                     ) : null
                   ) : (
-                    <Typography variant="caption" color="text.secondary">
-                      Último encendido: {formatPumpOn(todoEnUnoReading(product, [`${row.codes[0]}_on`]))}
-                      {sensor?.timestamp ? ` · ${formatReadingTime(sensor.timestamp)}` : ''}
-                    </Typography>
+                    <>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        Último encendido: {formatPumpOn(todoEnUnoReading(product, [`${row.codes[0]}_on`]))}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        Último apagado: {formatPumpOff(todoEnUnoReading(product, [`${row.codes[0]}_off`]))}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        Encendido en el último minuto: {formatRelaySeconds(todoEnUnoReading(product, [`${row.codes[0]}_s`]))}
+                        {sensor?.timestamp ? ` · ${formatReadingTime(sensor.timestamp)}` : ''}
+                      </Typography>
+                    </>
                   )}
                 </Box>
               );

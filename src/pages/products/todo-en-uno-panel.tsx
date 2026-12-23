@@ -199,6 +199,13 @@ export function TodoEnUnoPanel({ product }: { product: Product }) {
               {group.rows.map((row) => {
                 const value = readingOf(status, row.codes);
                 const lastOn = group.unit ? null : readingOf(status, [`${row.codes[0]}_on`]);
+                const lastOff = group.unit ? null : readingOf(status, [`${row.codes[0]}_off`]);
+                const lastSeconds = group.unit ? null : readingOf(status, [`${row.codes[0]}_s`]);
+                const formatRelayStamp = (stamp: number | string | null | undefined, empty: string) => (
+                  Number(stamp) > 0
+                    ? new Date(Number(stamp) > 1e12 ? Number(stamp) : Number(stamp) * 1000).toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Hermosillo' })
+                    : empty
+                );
                 return (
                   <Box key={row.label} sx={{ py: 0.75, borderBottom: '1px solid', borderColor: 'divider' }}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
@@ -208,9 +215,17 @@ export function TodoEnUnoPanel({ product }: { product: Product }) {
                       </Typography>
                     </Box>
                     {group.unit ? null : (
-                      <Typography variant="caption" color="text.secondary">
-                        Último encendido: {Number(lastOn) > 0 ? new Date(Number(lastOn) > 1e12 ? Number(lastOn) : Number(lastOn) * 1000).toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Hermosillo' }) : 'Sin encendido registrado'}
-                      </Typography>
+                      <>
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          Último encendido: {formatRelayStamp(lastOn, 'Sin encendido registrado')}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          Último apagado: {formatRelayStamp(lastOff, 'Sin apagado registrado')}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" display="block">
+                          Encendido en el último minuto: {lastSeconds == null || lastSeconds === '' ? 'Sin dato' : `${fNumber(lastSeconds)} s`}
+                        </Typography>
+                      </>
                     )}
                   </Box>
                 );
