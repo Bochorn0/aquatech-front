@@ -48,7 +48,7 @@ const GROUPS = [
 const REPORT_SERIES = ['Presión Entrada', 'Caudal Cruda', 'Acumulado Cruda'];
 
 type PuntoRow = { id?: string; _id?: string; name?: string; codigo_tienda?: string; code?: string; product_type?: string };
-type Reading = { code?: string; label?: string; value?: number | string | null };
+type Reading = { code?: string; label?: string; value?: number | string | null; timestamp?: string | null };
 type SeriesRow = { time_bucket?: string; avg_value?: number | string | null };
 
 function readingOf(status: Reading[], codes: string[]) {
@@ -161,6 +161,9 @@ export function TodoEnUnoPanel({ product }: { product: Product }) {
   }, [punto, range]);
 
   const acumulado = readingOf(status, ['acumulado_cruda']);
+  const acumuladoProduccion = readingOf(status, ['acumulado_produccion']);
+  const acumuladoRechazo = readingOf(status, ['acumulado_rechazo']);
+  const lastStamp = status.find((sensor) => sensor.timestamp)?.timestamp;
   const puntoId = String(punto?.id || punto?._id || '');
 
   if (loading) {
@@ -179,6 +182,7 @@ export function TodoEnUnoPanel({ product }: { product: Product }) {
             <Typography variant="h5">Todo en uno</Typography>
             <Typography variant="body2" color="text.secondary">
               {punto?.name || product.name}. Lecturas actuales y reporte del punto de venta.
+              {lastStamp ? ` Última lectura: ${new Date(lastStamp).toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Hermosillo' })}.` : ''}
             </Typography>
           </Box>
           {puntoId ? (
@@ -214,9 +218,11 @@ export function TodoEnUnoPanel({ product }: { product: Product }) {
             </Grid>
           ))}
         </Grid>
-        {acumulado != null && (
+        {(acumulado != null || acumuladoProduccion != null || acumuladoRechazo != null) && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-            Acumulado cruda: {fNumber(acumulado)} L
+            Acumulado cruda: {fNumber(acumulado ?? 0)} L
+            {acumuladoProduccion != null ? ` · Producción: ${fNumber(acumuladoProduccion)} L` : ''}
+            {acumuladoRechazo != null ? ` · Rechazo: ${fNumber(acumuladoRechazo)} L` : ''}
           </Typography>
         )}
       </Card>
